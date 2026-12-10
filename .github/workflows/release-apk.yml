@@ -1,0 +1,130 @@
+name: Build & Release LumaTyper APK
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Release tag (e.g. v1.0.0). Leave blank to auto-generate.'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Build APK & Publish GitHub Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Ensure gradlew is executable
+        run: chmod +x ./gradlew
+
+      - name: Resolve release tag
+        id: tag
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            if [ -n "${{ inputs.release_tag }}" ]; then
+              TAG="${{ inputs.release_tag }}"
+            else
+              TAG="v1.0.${{ github.run_number }}"
+            fi
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare signing keystore
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > "${GITHUB_WORKSPACE}/my-upload-key.jks"
+            echo "build_type=release" >> "$GITHUB_OUTPUT"
+          else
+            if [ -f "${GITHUB_WORKSPACE}/debug.keystore.base64" ]; then
+              base64 --decode "${GITHUB_WORKSPACE}/debug.keystore.base64" > "${GITHUB_WORKSPACE}/debug.keystore"
+            elif [ ! -f "${GITHUB_WORKSPACE}/debug.keystore" ]; then
+              keytool -genkeypair -v \
+                -keystore "${GITHUB_WORKSPACE}/debug.keystore" \
+                -storepass android \
+                -alias androiddebugkey \
+                -keypass android \
+                -keyalg RSA -keysize 2048 -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US"
+            fi
+            echo "build_type=debug" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run unit tests
+        run: ./gradlew :app:testDebugUnitTest
+
+      - name: Build APK
+        id: build
+        env:
+          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          TAG="${{ steps.tag.outputs.tag }}"
+          if [ "${{ steps.signing.outputs.build_type }}" = "release" ]; then
+            ./gradlew :app:assembleRelease
+            SRC_APK="app/build/outputs/apk/release/app-release.apk"
+            APK_NAME="LumaTyper-${TAG}.apk"
+          else
+            ./gradlew :app:assembleDebug
+            SRC_APK="app/build/outputs/apk/debug/app-debug.apk"
+            APK_NAME="LumaTyper-${TAG}-debug.apk"
+          fi
+
+          mkdir -p release-artifacts
+          cp "$SRC_APK" "release-artifacts/${APK_NAME}"
+
+          DIRECT_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${APK_NAME}"
+          echo "apk_path=release-artifacts/${APK_NAME}" >> "$GITHUB_OUTPUT"
+          echo "apk_name=${APK_NAME}" >> "$GITHUB_OUTPUT"
+          echo "direct_url=${DIRECT_URL}" >> "$GITHUB_OUTPUT"
+
+      - name: Create GitHub Release with direct APK asset
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.tag.outputs.tag }}
+          name: LumaTyper ${{ steps.tag.outputs.tag }}
+          make_latest: true
+          body: |
+            ## LumaTyper ${{ steps.tag.outputs.tag }}
+
+            **Direct APK Download:**
+            [${{ steps.build.outputs.apk_name }}](${{ steps.build.outputs.direct_url }})
+
+            Build type: `${{ steps.signing.outputs.build_type }}`
+          files: |
+            ${{ steps.build.outputs.apk_path }}
+
+      - name: Publish direct APK link in workflow summary
+        run: |
+          {
+            echo "### LumaTyper APK Release Ready"
+            echo ""
+            echo "- **Tag:** \`${{ steps.tag.outputs.tag }}\`"
+            echo "- **Build Type:** \`${{ steps.signing.outputs.build_type }}\`"
+            echo "- **Direct APK Link:** ${{ steps.build.outputs.direct_url }}"
+          } >> "$GITHUB_STEP_SUMMARY"
