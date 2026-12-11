@@ -174,20 +174,15 @@ fun HomeDashboardScreen(
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = "Live Keyboard Test Pad",
+                                text = "Keyboard Input",
                                 style = MaterialTheme.typography.titleMedium
                             )
                         }
-                        Text(
-                            text = "Tap below once LumaTyper is selected as your default keyboard. Swipe the spacebar to switch English ↔ বাংলা Avro, or tap Smart Paste in the top bar.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                         OutlinedTextField(
                             value = liveTypingTest,
                             onValueChange = { liveTypingTest = it },
                             placeholder = {
-                                Text("Try typing: ami bangla bhalobashi… or paste here")
+                                Text("Type here")
                             },
                             minLines = 3,
                             maxLines = 5,
@@ -311,20 +306,11 @@ private fun HeroAtelierBanner(
                 }
             }
 
-            Column {
-                Text(
-                    text = "LumaTyper",
-                    style = MaterialTheme.typography.displaySmall,
-                    color = Color(0xFFF9F3E6)
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "Type Beautifully. Paste Intelligently.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Color(0xFFE5BE5E),
-                    fontWeight = FontWeight.Medium
-                )
-            }
+            Text(
+                text = "LumaTyper",
+                style = MaterialTheme.typography.displaySmall,
+                color = Color(0xFFF9F3E6)
+            )
         }
     }
 }

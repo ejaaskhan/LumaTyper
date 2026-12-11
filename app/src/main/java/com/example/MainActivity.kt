@@ -95,6 +95,7 @@ private fun LumaTyperDashboardApp(viewModel: DashboardViewModel) {
     val imeStatus by viewModel.imeStatus.collectAsStateWithLifecycle()
     val clipboardHistory by viewModel.clipboardHistory.collectAsStateWithLifecycle()
     val personalWords by viewModel.personalWords.collectAsStateWithLifecycle()
+    val recentEmojis by viewModel.recentEmojis.collectAsStateWithLifecycle()
     val sandboxSource by viewModel.sandboxSourceText.collectAsStateWithLifecycle()
     val sandboxOutput by viewModel.sandboxOutputText.collectAsStateWithLifecycle()
     val sandboxState by viewModel.sandboxPasteState.collectAsStateWithLifecycle()
@@ -205,7 +206,6 @@ private fun LumaTyperDashboardApp(viewModel: DashboardViewModel) {
                                 onUpdateConfig = viewModel::updateSmartPasteConfig,
                                 onSourceChange = viewModel::setSandboxSourceText,
                                 onReadSystemClipboard = viewModel::loadSystemClipboardIntoSandbox,
-                                onLoadSample = viewModel::copySampleToSystemClipboard,
                                 onStartSandbox = viewModel::startSandboxSmartPaste,
                                 onPauseSandbox = viewModel::pauseSandboxSmartPaste,
                                 onResumeSandbox = viewModel::resumeSandboxSmartPaste,
@@ -237,6 +237,7 @@ private fun LumaTyperDashboardApp(viewModel: DashboardViewModel) {
                             AppearanceSettingsScreen(
                                 settings = settings,
                                 clipboardHistory = clipboardHistory,
+                                recentEmojis = recentEmojis,
                                 onThemeSelect = viewModel::setThemeType,
                                 onCustomColorsSelect = viewModel::setCustomColors,
                                 onCustomBackgroundUriChange = viewModel::setCustomBackgroundUri,

@@ -93,7 +93,7 @@ fun LanguagesSettingsScreen(
     transliterateWord: (String) -> AvroResult,
     modifier: Modifier = Modifier
 ) {
-    var avroInput by remember { mutableStateOf("ami bangla bhalobashi, kemon acho? prithibi") }
+    var avroInput by remember { mutableStateOf("") }
     val avroOutput = remember(avroInput) { transliterateSentence(avroInput) }
     val lastWord = remember(avroInput) {
         avroInput.trim().split(Regex("\\s+")).lastOrNull().orEmpty()
@@ -198,75 +198,48 @@ fun LanguagesSettingsScreen(
                                 tint = MaterialTheme.colorScheme.secondary
                             )
                             Spacer(Modifier.width(8.dp))
-                            Text("Bangla Avro Phonetic Tester", style = MaterialTheme.typography.titleMedium)
-                        }
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            listOf(
-                                "ami" to "আমি",
-                                "bangla" to "বাংলা",
-                                "kemon acho" to "কেমন আছো",
-                                "bhalobashi" to "ভালোবাসি",
-                                "prithibi" to "পৃথিবী",
-                                "shikkha" to "শিক্ষা",
-                                "brriShTi" to "বৃষ্টি"
-                            ).forEach { (roman, _) ->
-                                FilterChip(
-                                    selected = avroInput == roman,
-                                    onClick = { avroInput = roman },
-                                    label = { Text(roman, fontFamily = MonoCodeFamily, fontSize = 12.sp) }
-                                )
-                            }
+                            Text("Bangla Avro Converter", style = MaterialTheme.typography.titleMedium)
                         }
 
                         OutlinedTextField(
                             value = avroInput,
                             onValueChange = { avroInput = it },
-                            label = { Text("Type Roman Avro Phonetic") },
+                            label = { Text("Roman Avro Input") },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("avro_tester_input")
                         )
 
-                        Surface(
-                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
-                            shape = MaterialTheme.shapes.medium,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                        if (avroOutput.isNotEmpty()) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                                shape = MaterialTheme.shapes.medium,
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text(
-                                    text = "Bangla Unicode Output",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Text(
-                                    text = avroOutput,
-                                    style = MaterialTheme.typography.titleLarge,
-                                    modifier = Modifier.testTag("avro_tester_output")
-                                )
-                                if (wordAlternatives.alternatives.isNotEmpty()) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
                                     Text(
-                                        text = "Alternatives for \"$lastWord\": ${wordAlternatives.alternatives.joinToString(" · ")}",
-                                        style = MaterialTheme.typography.bodySmall,
+                                        text = "Bangla Unicode Output",
+                                        style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
+                                    Text(
+                                        text = avroOutput,
+                                        style = MaterialTheme.typography.titleLarge,
+                                        modifier = Modifier.testTag("avro_tester_output")
+                                    )
+                                    if (wordAlternatives.alternatives.isNotEmpty()) {
+                                        Text(
+                                            text = "Alternatives: ${wordAlternatives.alternatives.joinToString(" · ")}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                 }
                             }
                         }
-
-                        Text(
-                            text = "Avro Tips: Use T/D/N/Sh for ট/ড/ণ/ষ, O for ও-কার (ো), rri for ঋ/ৃ, Z for য-ফলা (্য), w after consonant for ব-ফলা (্ব), ng for ং, and '.' for দাড়ি (।). Clean-room Kotlin engine inspired by the open OmicronLab Avro Phonetic specification.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
                 }
             }
@@ -394,6 +367,7 @@ fun LanguagesSettingsScreen(
 fun AppearanceSettingsScreen(
     settings: KeyboardSettings,
     clipboardHistory: List<ClipboardHistoryEntity>,
+    recentEmojis: List<String>,
     onThemeSelect: (KeyboardThemeType) -> Unit,
     onCustomColorsSelect: (bg: Long, key: Long, accent: Long, text: Long) -> Unit,
     onCustomBackgroundUriChange: (String?) -> Unit,
@@ -426,14 +400,8 @@ fun AppearanceSettingsScreen(
                 ClipboardSession(
                     id = 1L,
                     label = "Session 1",
-                    text = "Preview: আমি বাংলা ভালোবাসি ✨",
+                    text = "",
                     createdAt = 1L
-                ),
-                ClipboardSession(
-                    id = 2L,
-                    label = "Session 2",
-                    text = "Hello from LumaTyper Smart Paste!",
-                    createdAt = 2L
                 )
             )
         )
@@ -480,30 +448,10 @@ fun AppearanceSettingsScreen(
                 }
             }
 
-            // Live Interactive Keyboard Preview!
+            // Interactive Keyboard Preview
             item {
                 val activePreviewSession = previewSessions.firstOrNull { it.id == previewActiveSessionId }
                     ?: previewSessions.first()
-                val previewClips = remember(clipboardHistory) {
-                    if (clipboardHistory.isNotEmpty()) {
-                        clipboardHistory
-                    } else {
-                        listOf(
-                            ClipboardHistoryEntity(
-                                id = 1L,
-                                content = "আমি বাংলা ভালোবাসি 🇧🇩✨ — LumaTyper",
-                                timestamp = System.currentTimeMillis() - 60_000L,
-                                isPinned = true
-                            ),
-                            ClipboardHistoryEntity(
-                                id = 2L,
-                                content = "Meeting link ready for 4:30 PM today.",
-                                timestamp = System.currentTimeMillis() - 180_000L,
-                                isPinned = false
-                            )
-                        )
-                    }
-                }
                 Card(
                     shape = RoundedCornerShape(18.dp),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
@@ -514,20 +462,8 @@ fun AppearanceSettingsScreen(
                         shiftState = previewShift,
                         page = previewPage,
                         panel = previewPanel,
-                        composingDisplay = if (settings.language == KeyboardLanguage.BANGLA_AVRO) "bangla" else "",
-                        suggestions = if (settings.language == KeyboardLanguage.BANGLA_AVRO) {
-                            listOf(
-                                SuggestionCandidate("বাংলা", isPrimary = true),
-                                SuggestionCandidate("বাঙলা"),
-                                SuggestionCandidate("বাংলাদেশ")
-                            )
-                        } else {
-                            listOf(
-                                SuggestionCandidate("LumaTyper", isPrimary = true),
-                                SuggestionCandidate("beautiful"),
-                                SuggestionCandidate("keyboard")
-                            )
-                        },
+                        composingDisplay = "",
+                        suggestions = emptyList(),
                         headerStatusMessage = previewStatus,
                         isSensitiveField = false,
                         enterActionType = EnterActionType.RETURN,
@@ -535,22 +471,22 @@ fun AppearanceSettingsScreen(
                         activeSessionId = activePreviewSession.id,
                         smartPasteDraft = activePreviewSession.text,
                         smartPasteState = SmartPasteState(),
-                        smartPasteEtaMs = 3200L,
-                        clipboardHistory = previewClips,
-                        recentEmojis = listOf("❤️", "😊", "🇧🇩", "✨", "🔥", "👍"),
+                        smartPasteEtaMs = 0L,
+                        clipboardHistory = clipboardHistory,
+                        recentEmojis = recentEmojis,
                         reducedMotion = false,
                         onCharacterKey = { previewStatus = null },
-                        onLongPressCharacter = { previewStatus = "Symbol $it" },
-                        onShortcutCut = { previewStatus = "Smart Cut (Hold X) ✂" },
-                        onShortcutCopy = { previewStatus = "Smart Copy (Hold C) ⧉" },
+                        onLongPressCharacter = { previewStatus = it },
+                        onShortcutCut = { previewStatus = "Cut" },
+                        onShortcutCopy = { previewStatus = "Copy" },
                         onShortcutPaste = {
                             previewStatus = if (settings.smartPasteConfig.isInstantMode) {
-                                "Instant Paste (Hold V)"
+                                "Instant Paste"
                             } else {
-                                "Smart Paste (Hold V)"
+                                "Smart Paste"
                             }
                         },
-                        onShortcutInstantPaste = { previewStatus = "Instant Paste (Hold B) ⚡" },
+                        onShortcutInstantPaste = { previewStatus = "Instant Paste" },
                         onBackspace = {},
                         onShiftTap = {
                             previewShift = if (previewShift == ShiftState.OFF) ShiftState.SINGLE else ShiftState.OFF
@@ -576,7 +512,7 @@ fun AppearanceSettingsScreen(
                             previewSessions = previewSessions + ClipboardSession(
                                 id = nextId,
                                 label = "Session $nextId",
-                                text = "New session clip #$nextId",
+                                text = "",
                                 createdAt = nextId
                             )
                             previewActiveSessionId = nextId
@@ -893,7 +829,7 @@ fun AppearanceSettingsScreen(
 
                         SettingSwitchRow(
                             title = "Long-Press X / C / V / B Shortcuts",
-                            subtitle = "Hold X for Smart Cut, C for Smart Copy, V for Smart/Instant Paste, and B to Instant Paste ⚡ immediately",
+                            subtitle = "Hold X to Cut, C to Copy, V to Paste, B to Instant Paste, and Enter for Emoji",
                             checked = settings.longPressShortcutsEnabled,
                             onCheckedChange = onLongPressShortcutsChange
                         )

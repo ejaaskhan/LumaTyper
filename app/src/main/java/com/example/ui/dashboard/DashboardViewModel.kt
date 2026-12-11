@@ -49,9 +49,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
     private val sandboxEngine = SmartPasteEngine(viewModelScope)
     val sandboxPasteState: StateFlow<SmartPasteState> = sandboxEngine.state
 
-    private val _sandboxSourceText = MutableStateFlow(
-        "Hello from LumaTyper!\nআমি বাংলা ভালোবাসি 🇧🇩✨ — Type beautifully, paste naturally."
-    )
+    private val _sandboxSourceText = MutableStateFlow("")
     val sandboxSourceText: StateFlow<String> = _sandboxSourceText.asStateFlow()
 
     private val _sandboxOutputText = MutableStateFlow("")
@@ -93,12 +91,6 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
                 )
             }
         }
-    }
-
-    fun copySampleToSystemClipboard(sample: String) {
-        app.clipboardRepository.writeSystemClipboard(sample, "LumaTyper Sample")
-        _sandboxSourceText.value = sample
-        _clipboardNotice.value = "Copied sample to Android system clipboard."
     }
 
     fun startSandboxSmartPaste(forceInstant: Boolean = false) {

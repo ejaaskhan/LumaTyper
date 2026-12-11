@@ -70,7 +70,6 @@ fun SmartPasteSettingsScreen(
     onUpdateConfig: (SmartPasteConfig) -> Unit,
     onSourceChange: (String) -> Unit,
     onReadSystemClipboard: () -> Unit,
-    onLoadSample: (String) -> Unit,
     onStartSandbox: (Boolean) -> Unit,
     onPauseSandbox: () -> Unit,
     onResumeSandbox: () -> Unit,
@@ -446,7 +445,7 @@ fun SmartPasteSettingsScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Smart Paste Live Tester", style = MaterialTheme.typography.titleMedium)
+                            Text("Smart Paste", style = MaterialTheme.typography.titleMedium)
                             OutlinedButton(
                                 onClick = onReadSystemClipboard,
                                 modifier = Modifier.testTag("dashboard_read_clipboard_button")
@@ -465,42 +464,10 @@ fun SmartPasteSettingsScreen(
                             )
                         }
 
-                        // Sample Test Chips (Bangla + Emoji + Multiline)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            FilterChip(
-                                selected = false,
-                                onClick = {
-                                    onLoadSample("আমি বাংলা ভালোবাসি। পৃথিবী অনেক সুন্দর 🇧🇩🌸✨\nকেমন আছো বন্ধু?")
-                                },
-                                label = { Text("Bangla + Emoji") }
-                            )
-                            FilterChip(
-                                selected = false,
-                                onClick = {
-                                    onLoadSample(
-                                        "Dear Team,\n\nThanks for reviewing the notes. Everything is ready for tomorrow's launch!\n\nWarm regards,\nLumaTyper"
-                                    )
-                                },
-                                label = { Text("Multiline Letter") }
-                            )
-                            FilterChip(
-                                selected = false,
-                                onClick = {
-                                    onLoadSample("বৃষ্টি, শিক্ষা, বিজ্ঞান, স্বাধীনতা — যুক্তাক্ষর ও ইমোজি টেস্ট 👨‍👩‍👧‍👦👍🏽")
-                                },
-                                label = { Text("যুক্তাক্ষর + ZWJ") }
-                            )
-                        }
-
                         OutlinedTextField(
                             value = sandboxSource,
                             onValueChange = onSourceChange,
-                            label = { Text("Source Text to Smart Paste") },
+                            label = { Text("Text to Smart Paste") },
                             minLines = 2,
                             maxLines = 4,
                             modifier = Modifier.fillMaxWidth()
@@ -581,16 +548,18 @@ fun SmartPasteSettingsScreen(
                             } else {
                                 Button(
                                     onClick = { onStartSandbox(false) },
+                                    enabled = sandboxSource.isNotBlank(),
                                     modifier = Modifier
                                         .weight(1f)
                                         .testTag("dashboard_start_smart_paste_button")
                                 ) {
                                     Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
-                                    Text("Test Smart Paste")
+                                    Text("Start Smart Paste")
                                 }
                                 OutlinedButton(
                                     onClick = { onStartSandbox(true) },
+                                    enabled = sandboxSource.isNotBlank(),
                                     modifier = Modifier.testTag("dashboard_instant_paste_button")
                                 ) {
                                     Icon(Icons.Default.FlashOn, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -600,45 +569,43 @@ fun SmartPasteSettingsScreen(
                             }
                         }
 
-                        // Live Output Display
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(MaterialTheme.shapes.medium)
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
-                                .padding(12.dp)
-                        ) {
-                            Column {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "Live Output Preview",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    if (sandboxOutput.isNotEmpty() && !sandboxState.isActive) {
+                        // Output Display (shown only when output is active or present)
+                        if (sandboxOutput.isNotEmpty() || sandboxState.isActive) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(MaterialTheme.shapes.medium)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                                    .padding(12.dp)
+                            ) {
+                                Column {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
                                         Text(
-                                            text = "Clear",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.secondary,
-                                            modifier = Modifier.clickable(onClick = onClearOutput)
+                                            text = "Output",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
+                                        if (sandboxOutput.isNotEmpty() && !sandboxState.isActive) {
+                                            Text(
+                                                text = "Clear",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.secondary,
+                                                modifier = Modifier.clickable(onClick = onClearOutput)
+                                            )
+                                        }
                                     }
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(
+                                        text = sandboxOutput,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.testTag("sandbox_paste_output")
+                                    )
                                 }
-                                Spacer(Modifier.height(6.dp))
-                                Text(
-                                    text = if (sandboxOutput.isEmpty()) "Tap \"Test Smart Paste\" to observe human-paced progressive entry…" else sandboxOutput,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = if (sandboxOutput.isEmpty()) {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface
-                                    },
-                                    modifier = Modifier.testTag("sandbox_paste_output")
-                                )
                             }
                         }
                     }

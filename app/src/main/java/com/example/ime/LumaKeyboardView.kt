@@ -800,7 +800,15 @@ fun LumaKeyboardView(
                                     palette = palette,
                                     height = baseRowHeight,
                                     cornerRadius = keyCornerDp,
+                                    showEmojiHint = showHints,
+                                    animate = animate,
+                                    longPressDelayMs = longPressMs,
                                     onTap = onEnterTap,
+                                    onLongPressEmoji = {
+                                        activeLongPressOptions = emptyList()
+                                        toolsExpanded = false
+                                        onPanelChange(KeyboardPanel.EMOJI)
+                                    },
                                     modifier = Modifier
                                         .weight(1.50f)
                                         .testTag("enter_action_key")
@@ -1611,9 +1619,23 @@ private fun EnterActionKey(
     palette: KeyboardThemePalette,
     height: Dp,
     cornerRadius: Dp,
+    showEmojiHint: Boolean,
+    animate: Boolean,
+    longPressDelayMs: Long,
     onTap: () -> Unit,
+    onLongPressEmoji: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var pressed by remember { mutableStateOf(false) }
+    val latestOnTap by rememberUpdatedState(onTap)
+    val latestOnLongPressEmoji by rememberUpdatedState(onLongPressEmoji)
+    val latestDelayMs by rememberUpdatedState(longPressDelayMs)
+
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && animate) 0.94f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessHigh),
+        label = "enter_key_scale"
+    )
     val shape = RoundedCornerShape(cornerRadius)
     val icon = when (actionType) {
         EnterActionType.RETURN -> Icons.AutoMirrored.Filled.KeyboardReturn
@@ -1627,15 +1649,51 @@ private fun EnterActionKey(
     Box(
         modifier = modifier
             .height(height)
-            .shadow(1.5.dp, shape)
+            .scale(scale)
+            .shadow(if (pressed) 0.dp else 1.5.dp, shape)
             .clip(shape)
-            .background(palette.actionKeySurface)
-            .clickable(onClick = onTap),
+            .background(
+                if (pressed) palette.actionKeySurface.copy(alpha = 0.84f) else palette.actionKeySurface
+            )
+            .pointerInput(Unit) {
+                coroutineScope {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        pressed = true
+                        var longPressTriggered = false
+
+                        val timerJob = launch {
+                            delay(latestDelayMs)
+                            longPressTriggered = true
+                            latestOnLongPressEmoji()
+                        }
+
+                        val up = waitForUpOrCancellation()
+                        timerJob.cancel()
+                        pressed = false
+
+                        if (up != null && !longPressTriggered) {
+                            latestOnTap()
+                        }
+                    }
+                }
+            },
         contentAlignment = Alignment.Center
     ) {
+        if (showEmojiHint) {
+            Icon(
+                imageVector = Icons.Default.EmojiEmotions,
+                contentDescription = null,
+                tint = palette.actionKeyContent.copy(alpha = 0.58f),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 3.dp, end = 4.dp)
+                    .size(10.dp)
+            )
+        }
         Icon(
             imageVector = icon,
-            contentDescription = actionType.label.ifEmpty { "Enter" },
+            contentDescription = "${actionType.label.ifEmpty { "Enter" }} (hold for emoji)",
             tint = palette.actionKeyContent,
             modifier = Modifier.size(21.dp)
         )
