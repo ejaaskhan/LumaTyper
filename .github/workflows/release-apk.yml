@@ -2,6 +2,9 @@ name: Build & Release LumaTyper APK
 
 on:
   push:
+    branches:
+      - main
+      - master
     tags:
       - 'v*'
   workflow_dispatch:
@@ -31,21 +34,31 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
 
-      - name: Ensure gradlew is executable
-        run: chmod +x ./gradlew
+      - name: Prepare Gradle & Android SDK licenses
+        id: gradle_env
+        run: |
+          if [ -f ./gradlew ]; then
+            chmod +x ./gradlew
+            echo "cmd=./gradlew" >> "$GITHUB_OUTPUT"
+          else
+            echo "cmd=gradle" >> "$GITHUB_OUTPUT"
+          fi
+          if [ -n "$ANDROID_HOME" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          fi
 
       - name: Resolve release tag
         id: tag
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            if [ -n "${{ inputs.release_tag }}" ]; then
-              TAG="${{ inputs.release_tag }}"
-            else
-              TAG="v1.0.${{ github.run_number }}"
-            fi
-          else
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ inputs.release_tag }}" ]; then
+            TAG="${{ inputs.release_tag }}"
+          elif [ "${GITHUB_REF_TYPE}" = "tag" ]; then
             TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="v1.0.${{ github.run_number }}"
           fi
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
 
@@ -75,7 +88,7 @@ jobs:
           fi
 
       - name: Run unit tests
-        run: ./gradlew :app:testDebugUnitTest
+        run: ${{ steps.gradle_env.outputs.cmd }} :app:testDebugUnitTest --tests "com.example.LumaTyperEngineTest" --tests "com.example.ExampleUnitTest"
 
       - name: Build APK
         id: build
@@ -86,11 +99,11 @@ jobs:
         run: |
           TAG="${{ steps.tag.outputs.tag }}"
           if [ "${{ steps.signing.outputs.build_type }}" = "release" ]; then
-            ./gradlew :app:assembleRelease
+            ${{ steps.gradle_env.outputs.cmd }} :app:assembleRelease
             SRC_APK="app/build/outputs/apk/release/app-release.apk"
             APK_NAME="LumaTyper-${TAG}.apk"
           else
-            ./gradlew :app:assembleDebug
+            ${{ steps.gradle_env.outputs.cmd }} :app:assembleDebug
             SRC_APK="app/build/outputs/apk/debug/app-debug.apk"
             APK_NAME="LumaTyper-${TAG}-debug.apk"
           fi

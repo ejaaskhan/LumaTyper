@@ -40,9 +40,9 @@ object KeyboardThemeManager {
                     listOf(Color(0xFF202B3A), Color(0xFF1A222E))
                 ),
                 backgroundDrawableRes = R.drawable.img_classic_art_bg_1796925654758,
-                backdropScrim = Color(0x99161E2A),
+                backdropScrim = Color(0x88161E2A),
                 toolbarSurface = Color(0xCC1B2432),
-                keySurface = Color(0xD9F6EFE2),
+                keySurface = Color(0xDCF6EFE2),
                 keyPressedSurface = Color(0xFFEADBC0),
                 specialKeySurface = Color(0xCC29374B),
                 actionKeySurface = Color(0xFFD4A73B),
@@ -56,6 +56,78 @@ object KeyboardThemeManager {
                 chipSurface = Color(0xCC243143),
                 chipText = Color(0xFFF6EFE2),
                 isDark = true
+            )
+
+            KeyboardThemeType.RENAISSANCE_GOLD -> KeyboardThemePalette(
+                type = KeyboardThemeType.RENAISSANCE_GOLD,
+                backgroundGradient = Brush.verticalGradient(
+                    listOf(Color(0xFF231812), Color(0xFF170F0B))
+                ),
+                backgroundDrawableRes = R.drawable.img_renaissance_bg_1796957553835,
+                backdropScrim = Color(0x7A160E09),
+                toolbarSurface = Color(0xD91E140E),
+                keySurface = Color(0xD9332319),
+                keyPressedSurface = Color(0xFF4F3727),
+                specialKeySurface = Color(0xD9241811),
+                actionKeySurface = Color(0xFFD9A84E),
+                actionKeyContent = Color(0xFF1E1305),
+                keyText = Color(0xFFFAF1E2),
+                keySubText = Color(0xFFCBB598),
+                keyBorder = Color(0x45E2B76A),
+                keyHighlight = Color(0x2EFFE8B8),
+                accent = Color(0xFFE4B963),
+                accentSoft = Color(0x33E4B963),
+                chipSurface = Color(0xD92B1D15),
+                chipText = Color(0xFFFAF1E2),
+                isDark = true
+            )
+
+            KeyboardThemeType.INDIGO_WOODBLOCK -> KeyboardThemePalette(
+                type = KeyboardThemeType.INDIGO_WOODBLOCK,
+                backgroundGradient = Brush.verticalGradient(
+                    listOf(Color(0xFFECE6D8), Color(0xFFDFD7C6))
+                ),
+                backgroundDrawableRes = R.drawable.img_ukiyoe_bg_1796957569308,
+                backdropScrim = Color(0x52EFEAE0),
+                toolbarSurface = Color(0xDDE7E1D3),
+                keySurface = Color(0xE8FBF8F1),
+                keyPressedSurface = Color(0xFFD6E0EA),
+                specialKeySurface = Color(0xD9D4DBE2),
+                actionKeySurface = Color(0xFF244564),
+                actionKeyContent = Color(0xFFF8F5EE),
+                keyText = Color(0xFF1B2B3A),
+                keySubText = Color(0xFF56687A),
+                keyBorder = Color(0x4D2C4A66),
+                keyHighlight = Color(0xB8FFFFFF),
+                accent = Color(0xFF244564),
+                accentSoft = Color(0x22244564),
+                chipSurface = Color(0xE6F7F3EA),
+                chipText = Color(0xFF1B2B3A),
+                isDark = false
+            )
+
+            KeyboardThemeType.PARCHMENT -> KeyboardThemePalette(
+                type = KeyboardThemeType.PARCHMENT,
+                backgroundGradient = Brush.verticalGradient(
+                    listOf(Color(0xFFF3EBD8), Color(0xFFE8DCC2))
+                ),
+                backgroundDrawableRes = R.drawable.img_parchment_bg_1796925659392,
+                backdropScrim = Color(0x55F3EBD8),
+                toolbarSurface = Color(0xDDECE1CA),
+                keySurface = Color(0xE8FCF8EE),
+                keyPressedSurface = Color(0xFFE9DBC0),
+                specialKeySurface = Color(0xD9DED0B6),
+                actionKeySurface = Color(0xFF8C3D2E),
+                actionKeyContent = Color(0xFFFFF8F0),
+                keyText = Color(0xFF2B2118),
+                keySubText = Color(0xFF73624E),
+                keyBorder = Color(0x55A7916E),
+                keyHighlight = Color(0xAAFFFFFF),
+                accent = Color(0xFF8C3D2E),
+                accentSoft = Color(0x228C3D2E),
+                chipSurface = Color(0xE6F7F0E0),
+                chipText = Color(0xFF2B2118),
+                isDark = false
             )
 
             KeyboardThemeType.MIDNIGHT -> KeyboardThemePalette(
@@ -81,27 +153,26 @@ object KeyboardThemeManager {
                 isDark = true
             )
 
-            KeyboardThemeType.PARCHMENT -> KeyboardThemePalette(
-                type = KeyboardThemeType.PARCHMENT,
+            KeyboardThemeType.BOTANICAL_SAGE -> KeyboardThemePalette(
+                type = KeyboardThemeType.BOTANICAL_SAGE,
                 backgroundGradient = Brush.verticalGradient(
-                    listOf(Color(0xFFF3EBD8), Color(0xFFE8DCC2))
+                    listOf(Color(0xFFE5ECE5), Color(0xFFD6E2D7), Color(0xFFCDDACC))
                 ),
-                backgroundDrawableRes = R.drawable.img_parchment_bg_1796925659392,
-                backdropScrim = Color(0x55F3EBD8),
-                toolbarSurface = Color(0xDDECE1CA),
-                keySurface = Color(0xE8FCF8EE),
-                keyPressedSurface = Color(0xFFE9DBC0),
-                specialKeySurface = Color(0xD9DED0B6),
-                actionKeySurface = Color(0xFF8C3D2E),
-                actionKeyContent = Color(0xFFFFF8F0),
-                keyText = Color(0xFF2B2118),
-                keySubText = Color(0xFF73624E),
-                keyBorder = Color(0x55A7916E),
-                keyHighlight = Color(0xAAFFFFFF),
-                accent = Color(0xFF8C3D2E),
-                accentSoft = Color(0x228C3D2E),
-                chipSurface = Color(0xE6F7F0E0),
-                chipText = Color(0xFF2B2118),
+                backdropScrim = Color.Transparent,
+                toolbarSurface = Color(0xFFEAF0EA),
+                keySurface = Color(0xFFF9FBF8),
+                keyPressedSurface = Color(0xFFD2E2D5),
+                specialKeySurface = Color(0xFFC8D8C9),
+                actionKeySurface = Color(0xFF3A624E),
+                actionKeyContent = Color(0xFFF7FBF8),
+                keyText = Color(0xFF1D2E24),
+                keySubText = Color(0xFF566C5F),
+                keyBorder = Color(0x403A624E),
+                keyHighlight = Color(0xCCFFFFFF),
+                accent = Color(0xFF3A624E),
+                accentSoft = Color(0x223A624E),
+                chipSurface = Color(0xFFF4F8F4),
+                chipText = Color(0xFF1D2E24),
                 isDark = false
             )
 

@@ -56,11 +56,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.model.AvroResult
+import com.example.core.model.ClipboardSession
+import com.example.core.model.EnterActionType
+import com.example.core.model.HapticStrength
 import com.example.core.model.KeyboardLanguage
 import com.example.core.model.KeyboardPage
 import com.example.core.model.KeyboardPanel
 import com.example.core.model.KeyboardSettings
 import com.example.core.model.KeyboardThemeType
+import com.example.core.model.OneHandedMode
 import com.example.core.model.ShiftState
 import com.example.core.model.SmartPasteState
 import com.example.core.model.SpacebarSwipeMode
@@ -328,10 +332,17 @@ fun AppearanceSettingsScreen(
     onCustomOverlayOpacityChange: (Float) -> Unit,
     onHeightScaleChange: (Float) -> Unit,
     onFontSizeScaleChange: (Float) -> Unit,
+    onKeyCornerRadiusChange: (Float) -> Unit,
+    onShowKeyBordersChange: (Boolean) -> Unit,
+    onShowSubKeyHintsChange: (Boolean) -> Unit,
+    onOneHandedModeChange: (OneHandedMode) -> Unit,
+    onBottomPaddingChange: (Float) -> Unit,
+    onLongPressShortcutsChange: (Boolean) -> Unit,
     onNumberRowChange: (Boolean) -> Unit,
     onAnimationsChange: (Boolean) -> Unit,
     onSoundChange: (Boolean) -> Unit,
     onHapticChange: (Boolean) -> Unit,
+    onHapticStrengthChange: (HapticStrength) -> Unit,
     onTogglePreviewLanguage: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -339,6 +350,26 @@ fun AppearanceSettingsScreen(
     var previewShift by remember { mutableStateOf(ShiftState.OFF) }
     var previewPage by remember { mutableStateOf(KeyboardPage.LETTERS) }
     var previewPanel by remember { mutableStateOf(KeyboardPanel.KEYBOARD) }
+    var previewStatus by remember { mutableStateOf<String?>(null) }
+    var previewSessions by remember {
+        mutableStateOf(
+            listOf(
+                ClipboardSession(
+                    id = 1L,
+                    label = "Session 1",
+                    text = "Preview: আমি বাংলা ভালোবাসি ✨",
+                    createdAt = 1L
+                ),
+                ClipboardSession(
+                    id = 2L,
+                    label = "Session 2",
+                    text = "Hello from LumaTyper Smart Paste!",
+                    createdAt = 2L
+                )
+            )
+        )
+    }
+    var previewActiveSessionId by remember { mutableStateOf(1L) }
 
     // Zero-permission Android Photo Picker for custom keyboard artwork
     val photoPickerLauncher = rememberLauncherForActivityResult(
@@ -371,9 +402,9 @@ fun AppearanceSettingsScreen(
         ) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Themes & Classic Artwork", style = MaterialTheme.typography.headlineMedium)
+                    Text("Themes & Personalization", style = MaterialTheme.typography.headlineMedium)
                     Text(
-                        "Museum-inspired canvases, tactile depth, and legible keys crafted for effortless typing.",
+                        "Museum-inspired canvases, flexible sizing, key geometry, and tactile customization.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -382,6 +413,8 @@ fun AppearanceSettingsScreen(
 
             // Live Interactive Keyboard Preview!
             item {
+                val activePreviewSession = previewSessions.firstOrNull { it.id == previewActiveSessionId }
+                    ?: previewSessions.first()
                 Card(
                     shape = RoundedCornerShape(18.dp),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
@@ -403,19 +436,31 @@ fun AppearanceSettingsScreen(
                             listOf(
                                 SuggestionCandidate("LumaTyper", isPrimary = true),
                                 SuggestionCandidate("beautiful"),
-                                SuggestionCandidate("Smart Paste")
+                                SuggestionCandidate("keyboard")
                             )
                         },
+                        headerStatusMessage = previewStatus,
                         isSensitiveField = false,
-                        enterActionLabel = "↵",
-                        smartPasteDraft = "Preview: আমি বাংলা ভালোবাসি ✨",
+                        enterActionType = EnterActionType.RETURN,
+                        clipboardSessions = previewSessions,
+                        activeSessionId = activePreviewSession.id,
+                        smartPasteDraft = activePreviewSession.text,
                         smartPasteState = SmartPasteState(),
-                        smartPasteEtaMs = 4000L,
+                        smartPasteEtaMs = 3200L,
                         clipboardHistory = emptyList(),
-                        recentEmojis = listOf("❤️", "😊", "🇧🇩", "✨", "🖋️"),
+                        recentEmojis = listOf("❤️", "😊", "🇧🇩", "✨", "🔥", "👍"),
                         reducedMotion = false,
-                        onCharacterKey = {},
-                        onLongPressCharacter = {},
+                        onCharacterKey = { previewStatus = null },
+                        onLongPressCharacter = { previewStatus = null },
+                        onShortcutCut = { previewStatus = "Cut shortcut (Hold X)" },
+                        onShortcutCopy = { previewStatus = "Copy shortcut (Hold C)" },
+                        onShortcutPaste = {
+                            previewStatus = if (settings.smartPasteConfig.isInstantMode) {
+                                "Instant Paste (Hold V)"
+                            } else {
+                                "Smart Paste (Hold V)"
+                            }
+                        },
                         onBackspace = {},
                         onShiftTap = {
                             previewShift = if (previewShift == ShiftState.OFF) ShiftState.SINGLE else ShiftState.OFF
@@ -435,11 +480,40 @@ fun AppearanceSettingsScreen(
                                 KeyboardPanel.SMART_PASTE
                             }
                         },
-                        onSmartPasteDraftChange = {},
+                        onSelectSession = { previewActiveSessionId = it },
+                        onCreateSessionFromClipboard = {
+                            val nextId = (previewSessions.maxOfOrNull { it.id } ?: 0L) + 1L
+                            previewSessions = previewSessions + ClipboardSession(
+                                id = nextId,
+                                label = "Session $nextId",
+                                text = "New session clip #$nextId",
+                                createdAt = nextId
+                            )
+                            previewActiveSessionId = nextId
+                        },
+                        onCloseSession = { id ->
+                            if (previewSessions.size > 1) {
+                                previewSessions = previewSessions.filterNot { it.id == id }
+                                if (previewActiveSessionId == id) {
+                                    previewActiveSessionId = previewSessions.first().id
+                                }
+                            }
+                        },
+                        onSmartPasteDraftChange = { newText ->
+                            previewSessions = previewSessions.map {
+                                if (it.id == previewActiveSessionId) it.copy(text = newText) else it
+                            }
+                        },
                         onRefreshClipboard = {},
                         onSmartPasteProfileChange = {},
-                        onStartSmartPaste = {},
-                        onInstantPaste = {},
+                        onStartSmartPaste = {
+                            previewPanel = KeyboardPanel.KEYBOARD
+                            previewStatus = "Pasted ✓"
+                        },
+                        onInstantPaste = {
+                            previewPanel = KeyboardPanel.KEYBOARD
+                            previewStatus = "Pasted ✓"
+                        },
                         onPauseSmartPaste = {},
                         onResumeSmartPaste = {},
                         onStopSmartPaste = {},
@@ -447,11 +521,11 @@ fun AppearanceSettingsScreen(
                         onSelectHistoryItem = {},
                         onTogglePinHistory = {},
                         onDeleteHistoryItem = {},
-                        onEmojiSelected = {},
+                        onEmojiSelected = { previewStatus = "Inserted $it" },
                         onSelectAll = {},
-                        onCut = {},
-                        onCopy = {},
-                        onPaste = {},
+                        onCut = { previewStatus = "Cut" },
+                        onCopy = { previewStatus = "Copied" },
+                        onPaste = { previewStatus = "Pasted" },
                         onVoiceInput = {},
                         onOpenSettings = {}
                     )
@@ -601,7 +675,7 @@ fun AppearanceSettingsScreen(
                 }
             }
 
-            // Layout, Sizing, Animations & Feedback
+            // Layout, Sizing & Ergonomics
             item {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -612,22 +686,82 @@ fun AppearanceSettingsScreen(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text("Dimensions & Tactile Feedback", style = MaterialTheme.typography.titleMedium)
+                        Text("Height, Layout & Key Geometry", style = MaterialTheme.typography.titleMedium)
+
+                        // Quick Height Presets
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(
+                                "Compact" to 0.80f,
+                                "Standard" to 1.00f,
+                                "Tall" to 1.15f,
+                                "Extra Tall" to 1.30f
+                            ).forEach { (label, preset) ->
+                                val isClose = kotlin.math.abs(settings.keyboardHeightScale - preset) < 0.03f
+                                FilterChip(
+                                    selected = isClose,
+                                    onClick = { onHeightScaleChange(preset) },
+                                    label = { Text(label) },
+                                    modifier = Modifier.testTag("height_preset_${label.lowercase().replace(" ", "_")}")
+                                )
+                            }
+                        }
 
                         LabeledSlider(
                             label = "Keyboard Height",
                             valueLabel = "${(settings.keyboardHeightScale * 100).roundToInt()}%",
                             value = settings.keyboardHeightScale,
-                            range = 0.85f..1.20f,
+                            range = 0.75f..1.35f,
                             onValueChange = onHeightScaleChange
                         )
                         LabeledSlider(
                             label = "Key Letter Size",
                             valueLabel = "${(settings.keyFontSizeScale * 100).roundToInt()}%",
                             value = settings.keyFontSizeScale,
-                            range = 0.85f..1.20f,
+                            range = 0.85f..1.25f,
                             onValueChange = onFontSizeScaleChange
                         )
+                        LabeledSlider(
+                            label = "Key Corner Roundness",
+                            valueLabel = "${settings.keyCornerRadiusDp.roundToInt()} dp",
+                            value = settings.keyCornerRadiusDp,
+                            range = 4f..16f,
+                            onValueChange = onKeyCornerRadiusChange
+                        )
+                        LabeledSlider(
+                            label = "Bottom Chin Padding",
+                            valueLabel = "${settings.bottomPaddingDp.roundToInt()} dp",
+                            value = settings.bottomPaddingDp,
+                            range = 0f..24f,
+                            onValueChange = onBottomPaddingChange
+                        )
+
+                        // One-Handed Ergonomic Mode
+                        Text(
+                            text = "One-Handed Layout",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OneHandedMode.entries.forEach { mode ->
+                                FilterChip(
+                                    selected = settings.oneHandedMode == mode,
+                                    onClick = { onOneHandedModeChange(mode) },
+                                    label = { Text(mode.label) },
+                                    modifier = Modifier.testTag("one_handed_${mode.id}")
+                                )
+                            }
+                        }
+
                         SettingSwitchRow(
                             title = "Dedicated Number Row",
                             subtitle = "Show 1–0 (or ১–০) permanently above the letter keys",
@@ -635,8 +769,43 @@ fun AppearanceSettingsScreen(
                             onCheckedChange = onNumberRowChange
                         )
                         SettingSwitchRow(
+                            title = "Key Borders & Elevation",
+                            subtitle = "Subtle keycap borders for crisp visual separation",
+                            checked = settings.showKeyBorders,
+                            onCheckedChange = onShowKeyBordersChange
+                        )
+                        SettingSwitchRow(
+                            title = "Show Sub-Key Hints",
+                            subtitle = "Display tiny number, symbol, and ✂/⧉/📋 shortcut hints on keys",
+                            checked = settings.showSubKeyHints,
+                            onCheckedChange = onShowSubKeyHintsChange
+                        )
+                    }
+                }
+            }
+
+            // Shortcuts, Animations & Tactile Feedback
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    shape = MaterialTheme.shapes.large
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text("Shortcuts & Tactile Feedback", style = MaterialTheme.typography.titleMedium)
+
+                        SettingSwitchRow(
+                            title = "Long-Press X / C / V Shortcuts",
+                            subtitle = "Hold X to Cut, C to Copy, and V to Smart Paste (or Instant Paste when Instant Mode is selected)",
+                            checked = settings.longPressShortcutsEnabled,
+                            onCheckedChange = onLongPressShortcutsChange
+                        )
+                        SettingSwitchRow(
                             title = "Lightweight Animations",
-                            subtitle = "Smooth key scaling and language switch transitions (respects system reduced motion)",
+                            subtitle = "Smooth key scaling and language transitions (respects system reduced motion)",
                             checked = settings.animationsEnabled,
                             onCheckedChange = onAnimationsChange
                         )
@@ -646,6 +815,21 @@ fun AppearanceSettingsScreen(
                             checked = settings.hapticEnabled,
                             onCheckedChange = onHapticChange
                         )
+                        if (settings.hapticEnabled) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                HapticStrength.entries.forEach { strength ->
+                                    FilterChip(
+                                        selected = settings.hapticStrength == strength,
+                                        onClick = { onHapticStrengthChange(strength) },
+                                        label = { Text(strength.label) },
+                                        modifier = Modifier.testTag("haptic_strength_${strength.id}")
+                                    )
+                                }
+                            }
+                        }
                         SettingSwitchRow(
                             title = "Keypress Sound",
                             subtitle = "Soft system click sound when typing",
@@ -663,8 +847,11 @@ fun AppearanceSettingsScreen(
 private fun ThemeSwatchDot(theme: KeyboardThemeType, customAccent: Long) {
     val (bg, ring) = when (theme) {
         KeyboardThemeType.CLASSIC_ART -> Color(0xFF223346) to Color(0xFFD4AF37)
+        KeyboardThemeType.RENAISSANCE_GOLD -> Color(0xFF3E1920) to Color(0xFFE6BE5C)
+        KeyboardThemeType.INDIGO_WOODBLOCK -> Color(0xFF152742) to Color(0xFF83BCE8)
         KeyboardThemeType.MIDNIGHT -> Color(0xFF0E1522) to Color(0xFFDFB553)
         KeyboardThemeType.PARCHMENT -> Color(0xFFF3EBD8) to Color(0xFF8C3D2E)
+        KeyboardThemeType.BOTANICAL_SAGE -> Color(0xFFE6EFE8) to Color(0xFF2F6A4F)
         KeyboardThemeType.MINIMAL -> Color(0xFFF4F5F7) to Color(0xFF1F354D)
         KeyboardThemeType.CUSTOM -> Color(0xFF28364A) to Color(customAccent)
     }

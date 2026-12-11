@@ -5,9 +5,11 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.LumaTyperApplication
 import com.example.core.model.AvroResult
+import com.example.core.model.HapticStrength
 import com.example.core.model.KeyboardLanguage
 import com.example.core.model.KeyboardSettings
 import com.example.core.model.KeyboardThemeType
+import com.example.core.model.OneHandedMode
 import com.example.core.model.SmartPasteConfig
 import com.example.core.model.SmartPasteProfile
 import com.example.core.model.SmartPasteState
@@ -168,6 +170,34 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun setHapticEnabled(enabled: Boolean) = viewModelScope.launch {
         app.settingsRepository.setHapticEnabled(enabled)
+    }
+
+    fun setKeyCornerRadiusDp(radius: Float) = viewModelScope.launch {
+        app.settingsRepository.setKeyCornerRadiusDp(radius)
+    }
+
+    fun setShowKeyBorders(enabled: Boolean) = viewModelScope.launch {
+        app.settingsRepository.setShowKeyBorders(enabled)
+    }
+
+    fun setShowSubKeyHints(enabled: Boolean) = viewModelScope.launch {
+        app.settingsRepository.setShowSubKeyHints(enabled)
+    }
+
+    fun setOneHandedMode(mode: OneHandedMode) = viewModelScope.launch {
+        app.settingsRepository.setOneHandedMode(mode)
+    }
+
+    fun setBottomPaddingDp(dp: Float) = viewModelScope.launch {
+        app.settingsRepository.setBottomPaddingDp(dp)
+    }
+
+    fun setLongPressShortcutsEnabled(enabled: Boolean) = viewModelScope.launch {
+        app.settingsRepository.setLongPressShortcutsEnabled(enabled)
+    }
+
+    fun setHapticStrength(strength: HapticStrength) = viewModelScope.launch {
+        app.settingsRepository.setHapticStrength(strength)
     }
 
     fun setAutoCapitalization(enabled: Boolean) = viewModelScope.launch {

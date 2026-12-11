@@ -20,11 +20,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.FlashOn
@@ -55,7 +57,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.core.model.KeyboardLanguage
+import com.example.core.model.ClipboardSession
 import com.example.core.model.SmartPasteConfig
 import com.example.core.model.SmartPasteProfile
 import com.example.core.model.SmartPasteState
@@ -67,11 +69,19 @@ import com.example.ui.theme.KeyboardThemePalette
 import com.example.ui.theme.MonoCodeFamily
 import java.util.Locale
 
+/**
+ * Minimal, intuitive Smart Paste workspace supporting multiple clipboard sessions.
+ * Automatically dismisses back to the keyboard upon completion without an extra "Done" step.
+ */
 @Composable
 fun SmartPasteImePanel(
     palette: KeyboardThemePalette,
-    language: KeyboardLanguage,
     isSensitiveField: Boolean,
+    sessions: List<ClipboardSession>,
+    activeSessionId: Long,
+    onSelectSession: (Long) -> Unit,
+    onCreateSessionFromClipboard: () -> Unit,
+    onCloseSession: (Long) -> Unit,
     draftText: String,
     onDraftTextChange: (String) -> Unit,
     onRefreshClipboard: () -> Unit,
@@ -97,70 +107,130 @@ fun SmartPasteImePanel(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 6.dp)
-            .testTag("smart_paste_ime_panel")
+            .testTag("smart_paste_ime_panel"),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Header Row
+        // Minimal 1-Row Session & Navigation Bar
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(
-                    onClick = onClose,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .testTag("smart_paste_back_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back to keyboard",
-                        tint = palette.chipText
-                    )
-                }
-                Spacer(Modifier.width(4.dp))
-                Column {
-                    Text(
-                        text = "Smart Paste",
-                        color = palette.chipText,
-                        fontFamily = BodySansFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp
-                    )
-                    Text(
-                        text = "${language.displayName} · ${smartPasteConfig.effectiveProfile.displayName}",
-                        color = palette.accent,
-                        fontFamily = BodySansFamily,
-                        fontSize = 11.sp
-                    )
-                }
+            IconButton(
+                onClick = onClose,
+                modifier = Modifier
+                    .size(36.dp)
+                    .testTag("smart_paste_back_button")
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back to keyboard",
+                    tint = palette.chipText,
+                    modifier = Modifier.size(19.dp)
+                )
             }
 
             if (!isSensitiveField && !smartPasteState.isActive) {
+                // Multi-session pill strip
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    sessions.forEach { session ->
+                        val selected = session.id == activeSessionId
+                        Surface(
+                            color = if (selected) palette.accentSoft else palette.chipSurface,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(
+                                1.dp,
+                                if (selected) palette.accent else palette.keyBorder
+                            ),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { onSelectSession(session.id) }
+                                .testTag("clipboard_session_${session.id}")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = session.label,
+                                    color = if (selected) palette.accent else palette.chipText,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1
+                                )
+                                if (sessions.size > 1) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Close session",
+                                        tint = palette.chipText.copy(alpha = 0.6f),
+                                        modifier = Modifier
+                                            .size(13.dp)
+                                            .clickable { onCloseSession(session.id) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Add new clipboard session button
+                    Surface(
+                        color = palette.chipSurface,
+                        shape = CircleShape,
+                        border = BorderStroke(1.dp, palette.keyBorder),
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onCreateSessionFromClipboard)
+                            .testTag("add_clipboard_session_button")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = "New clipboard session",
+                                tint = palette.accent,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+
                 IconButton(
                     onClick = onRefreshClipboard,
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(36.dp)
                         .testTag("refresh_clipboard_button")
                 ) {
                     Icon(
                         imageVector = Icons.Default.Refresh,
                         contentDescription = "Read latest system clipboard",
-                        tint = palette.accent
+                        tint = palette.accent,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
+            } else {
+                Text(
+                    text = if (isSensitiveField) "Private Field" else "Smart Pasting…",
+                    color = palette.chipText,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.sp,
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
 
         if (isSensitiveField) {
-            // Strict privacy shield in password / sensitive fields
             Surface(
                 color = palette.chipSurface,
                 shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.5f)),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 12.dp)
+                border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.45f)),
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
                     modifier = Modifier.padding(14.dp),
@@ -170,45 +240,37 @@ fun SmartPasteImePanel(
                         imageVector = Icons.Default.Shield,
                         contentDescription = "Privacy shield",
                         tint = palette.accent,
-                        modifier = Modifier.size(28.dp)
+                        modifier = Modifier.size(24.dp)
                     )
-                    Spacer(Modifier.width(12.dp))
-                    Column {
-                        Text(
-                            text = "Clipboard Disabled in Sensitive Field",
-                            color = palette.chipText,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.sp
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = "LumaTyper protects password and private inputs by pausing clipboard reading and Smart Paste here.",
-                            color = palette.chipText.copy(alpha = 0.78f),
-                            fontSize = 11.sp,
-                            lineHeight = 15.sp
-                        )
-                    }
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = "Clipboard & Smart Paste are paused in password fields for your privacy.",
+                        color = palette.chipText,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp
+                    )
                 }
             }
             return
         }
 
+        // Only show active progress view while actively RUNNING or PAUSED.
+        // When COMPLETED, LumaTyperImeService closes the panel immediately—no redundant "Done" button!
         AnimatedContent(
-            targetState = smartPasteState.isActive || smartPasteState.status == SmartPasteStatus.COMPLETED,
-            label = "smart_paste_mode"
-        ) { showProgressView ->
-            if (showProgressView) {
+            targetState = smartPasteState.isActive,
+            label = "smart_paste_active_switch"
+        ) { isActive ->
+            if (isActive) {
                 SmartPasteActiveProgressView(
                     palette = palette,
                     state = smartPasteState,
                     onPause = onPause,
                     onResume = onResume,
                     onStop = onStop,
-                    onRestart = onRestart,
-                    onDoneBack = onClose
+                    onRestart = onRestart
                 )
             } else {
-                SmartPastePreviewView(
+                SmartPasteMinimalPreview(
                     palette = palette,
                     draftText = draftText,
                     onDraftTextChange = onDraftTextChange,
@@ -230,7 +292,7 @@ fun SmartPasteImePanel(
 }
 
 @Composable
-private fun SmartPastePreviewView(
+private fun SmartPasteMinimalPreview(
     palette: KeyboardThemePalette,
     draftText: String,
     onDraftTextChange: (String) -> Unit,
@@ -247,74 +309,68 @@ private fun SmartPastePreviewView(
     errorMessage: String?
 ) {
     val wordCount = GraphemeSegmenter.countWords(draftText)
-    val clusterCount = GraphemeSegmenter.segment(draftText).size
     val charCount = draftText.length
+    val isInstant = config.effectiveProfile == SmartPasteProfile.INSTANT
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        // Editable Preview Box
-        Box(
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Clean Editable Text Box with inline stat footer
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 64.dp, max = 96.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .background(palette.chipSurface)
                 .border(1.dp, palette.keyBorder, RoundedCornerShape(12.dp))
-                .padding(10.dp)
+                .padding(horizontal = 10.dp, vertical = 8.dp)
         ) {
-            if (draftText.isEmpty()) {
-                Text(
-                    text = "System clipboard is empty. Copy text in any app, then tap Refresh above.",
-                    color = palette.chipText.copy(alpha = 0.6f),
-                    fontSize = 12.sp
-                )
-            }
-            BasicTextField(
-                value = draftText,
-                onValueChange = onDraftTextChange,
-                textStyle = TextStyle(
-                    color = palette.chipText,
-                    fontFamily = BodySansFamily,
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp
-                ),
-                cursorBrush = SolidColor(palette.accent),
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag("smart_paste_preview_input")
-            )
+                    .heightIn(min = 52.dp, max = 82.dp)
+            ) {
+                if (draftText.isEmpty()) {
+                    Text(
+                        text = "Copy text in any app or tap Refresh to load your clipboard…",
+                        color = palette.chipText.copy(alpha = 0.55f),
+                        fontSize = 12.sp
+                    )
+                }
+                BasicTextField(
+                    value = draftText,
+                    onValueChange = onDraftTextChange,
+                    textStyle = TextStyle(
+                        color = palette.chipText,
+                        fontFamily = BodySansFamily,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp
+                    ),
+                    cursorBrush = SolidColor(palette.accent),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("smart_paste_preview_input")
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "$charCount chars · $wordCount words",
+                    color = palette.chipText.copy(alpha = 0.65f),
+                    fontFamily = MonoCodeFamily,
+                    fontSize = 10.sp
+                )
+                Text(
+                    text = if (isInstant) "Instant" else "~${formatDuration(estimatedDurationMs)}",
+                    color = palette.accent,
+                    fontFamily = MonoCodeFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 10.sp
+                )
+            }
         }
 
-        // Metrics Strip
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "$charCount chars · $wordCount words · $clusterCount units",
-                color = palette.chipText.copy(alpha = 0.8f),
-                fontFamily = MonoCodeFamily,
-                fontSize = 11.sp
-            )
-            Text(
-                text = if (config.effectiveProfile == SmartPasteProfile.INSTANT) {
-                    "ETA: Instant"
-                } else {
-                    "ETA: ${formatDuration(estimatedDurationMs)}"
-                },
-                color = palette.accent,
-                fontFamily = MonoCodeFamily,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 11.sp
-            )
-        }
-
-        // Speed Profile Selector Chips
+        // Single Compact Speed Selector Row
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -325,53 +381,36 @@ private fun SmartPastePreviewView(
                 val selected = config.effectiveProfile == profile
                 Surface(
                     color = if (selected) palette.actionKeySurface else palette.chipSurface,
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(9.dp),
                     border = BorderStroke(
                         1.dp,
                         if (selected) palette.accent else palette.keyBorder
                     ),
                     modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(9.dp))
                         .clickable { onSelectProfile(profile) }
                         .testTag("profile_chip_${profile.id}")
                 ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(
-                            text = profile.displayName,
-                            color = if (selected) palette.actionKeyContent else palette.chipText,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 11.sp
-                        )
-                        Text(
-                            text = if (profile == SmartPasteProfile.CUSTOM) {
-                                "${config.customWpm} WPM"
-                            } else {
-                                profile.wpmRangeLabel
-                            },
-                            color = if (selected) {
-                                palette.actionKeyContent.copy(alpha = 0.8f)
-                            } else {
-                                palette.chipText.copy(alpha = 0.7f)
-                            },
-                            fontSize = 9.sp
-                        )
-                    }
+                    Text(
+                        text = if (profile == SmartPasteProfile.CUSTOM) {
+                            "${config.customWpm}wpm"
+                        } else {
+                            profile.shortLabel
+                        },
+                        color = if (selected) palette.actionKeyContent else palette.chipText,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 11.sp,
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+                    )
                 }
             }
         }
 
         if (!errorMessage.isNullOrBlank()) {
-            Text(
-                text = errorMessage,
-                color = palette.accent,
-                fontSize = 11.sp
-            )
+            Text(text = errorMessage, color = palette.accent, fontSize = 11.sp)
         }
 
-        // Action Buttons
+        // Clean Action Row
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -383,59 +422,49 @@ private fun SmartPastePreviewView(
                     containerColor = palette.actionKeySurface,
                     contentColor = palette.actionKeyContent
                 ),
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(11.dp),
                 modifier = Modifier
-                    .weight(1.35f)
-                    .height(44.dp)
+                    .weight(1f)
+                    .height(42.dp)
                     .testTag("smart_paste_start_button")
             ) {
                 Icon(
-                    imageVector = Icons.Default.PlayArrow,
+                    imageVector = if (isInstant) Icons.Default.FlashOn else Icons.Default.PlayArrow,
                     contentDescription = null,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(17.dp)
                 )
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(5.dp))
                 Text(
-                    text = "Start Smart Paste",
+                    text = if (isInstant) "Paste Now" else "Smart Paste",
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp
                 )
             }
 
-            OutlinedButton(
-                onClick = onInstantPaste,
-                enabled = draftText.isNotEmpty(),
-                border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.7f)),
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier
-                    .weight(0.95f)
-                    .height(44.dp)
-                    .testTag("smart_paste_instant_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Default.FlashOn,
-                    contentDescription = null,
-                    tint = palette.accent,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(Modifier.width(4.dp))
-                Text(
-                    text = "Instant",
-                    color = palette.chipText,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 12.sp
-                )
+            if (!isInstant) {
+                OutlinedButton(
+                    onClick = onInstantPaste,
+                    enabled = draftText.isNotEmpty(),
+                    border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.65f)),
+                    shape = RoundedCornerShape(11.dp),
+                    modifier = Modifier
+                        .height(42.dp)
+                        .testTag("smart_paste_instant_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.FlashOn,
+                        contentDescription = "Instant paste",
+                        tint = palette.accent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(3.dp))
+                    Text("Instant", color = palette.chipText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
             }
         }
 
-        // Optional Local Clipboard History
+        // Compact Recent Clips Strip (opens in current/new session on tap)
         if (historyEnabled && clipboardHistory.isNotEmpty()) {
-            Text(
-                text = "Recent Local Clips",
-                color = palette.chipText.copy(alpha = 0.75f),
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold
-            )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -445,11 +474,11 @@ private fun SmartPastePreviewView(
                 clipboardHistory.take(8).forEach { entry ->
                     Surface(
                         color = palette.chipSurface,
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, palette.keyBorder),
+                        shape = RoundedCornerShape(9.dp),
+                        border = BorderStroke(0.75.dp, palette.keyBorder),
                         modifier = Modifier
-                            .width(168.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .width(156.dp)
+                            .clip(RoundedCornerShape(9.dp))
                             .clickable { onSelectHistoryItem(entry) }
                     ) {
                         Row(
@@ -459,12 +488,12 @@ private fun SmartPastePreviewView(
                             Icon(
                                 imageVector = if (entry.isPinned) Icons.Default.PushPin else Icons.Default.ContentPaste,
                                 contentDescription = "Pin clip",
-                                tint = if (entry.isPinned) palette.accent else palette.chipText.copy(alpha = 0.6f),
+                                tint = if (entry.isPinned) palette.accent else palette.chipText.copy(alpha = 0.55f),
                                 modifier = Modifier
-                                    .size(14.dp)
+                                    .size(13.dp)
                                     .clickable { onTogglePinHistory(entry) }
                             )
-                            Spacer(Modifier.width(6.dp))
+                            Spacer(Modifier.width(5.dp))
                             Text(
                                 text = entry.content.replace("\n", " "),
                                 color = palette.chipText,
@@ -476,9 +505,9 @@ private fun SmartPastePreviewView(
                             Icon(
                                 imageVector = Icons.Default.DeleteOutline,
                                 contentDescription = "Delete clip",
-                                tint = palette.chipText.copy(alpha = 0.55f),
+                                tint = palette.chipText.copy(alpha = 0.5f),
                                 modifier = Modifier
-                                    .size(15.dp)
+                                    .size(14.dp)
                                     .clickable { onDeleteHistoryItem(entry.id) }
                             )
                         }
@@ -496,8 +525,7 @@ private fun SmartPasteActiveProgressView(
     onPause: () -> Unit,
     onResume: () -> Unit,
     onStop: () -> Unit,
-    onRestart: () -> Unit,
-    onDoneBack: () -> Unit
+    onRestart: () -> Unit
 ) {
     val animatedProgress by animateFloatAsState(
         targetValue = state.progress,
@@ -507,11 +535,9 @@ private fun SmartPasteActiveProgressView(
 
     Surface(
         color = palette.chipSurface,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(14.dp),
         border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.45f)),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 6.dp)
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
@@ -523,22 +549,17 @@ private fun SmartPasteActiveProgressView(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = when (state.status) {
-                        SmartPasteStatus.RUNNING -> "Typing naturally…"
-                        SmartPasteStatus.PAUSED -> "Paused"
-                        SmartPasteStatus.COMPLETED -> "Smart Paste Completed"
-                        SmartPasteStatus.STOPPED -> "Stopped"
-                        else -> "Smart Paste"
-                    },
+                    text = if (state.status == SmartPasteStatus.PAUSED) "Paused" else "Typing…",
                     color = palette.chipText,
                     fontWeight = FontWeight.Bold,
                     fontSize = 14.sp
                 )
                 Text(
-                    text = state.activeProfile.displayName,
+                    text = "${state.charsDone}/${state.totalChars} · ${formatDuration(state.estimatedRemainingMs)}",
                     color = palette.accent,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 12.sp
+                    fontFamily = MonoCodeFamily,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold
                 )
             }
 
@@ -548,32 +569,10 @@ private fun SmartPasteActiveProgressView(
                 trackColor = palette.keyBorder,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(8.dp)
+                    .height(7.dp)
                     .clip(RoundedCornerShape(4.dp))
                     .testTag("smart_paste_progress_bar")
             )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "${state.charsDone} / ${state.totalChars} chars",
-                    color = palette.chipText.copy(alpha = 0.85f),
-                    fontFamily = MonoCodeFamily,
-                    fontSize = 12.sp
-                )
-                Text(
-                    text = if (state.status == SmartPasteStatus.COMPLETED) {
-                        "100%"
-                    } else {
-                        "Remaining: ${formatDuration(state.estimatedRemainingMs)}"
-                    },
-                    color = palette.accent,
-                    fontFamily = MonoCodeFamily,
-                    fontSize = 12.sp
-                )
-            }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -589,14 +588,14 @@ private fun SmartPasteActiveProgressView(
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .height(42.dp)
+                            .height(40.dp)
                             .testTag("smart_paste_pause_button")
                     ) {
-                        Icon(Icons.Default.Pause, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.Pause, contentDescription = null, modifier = Modifier.size(17.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("Pause", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                     }
-                } else if (state.status == SmartPasteStatus.PAUSED) {
+                } else {
                     Button(
                         onClick = onResume,
                         colors = ButtonDefaults.buttonColors(
@@ -606,26 +605,12 @@ private fun SmartPasteActiveProgressView(
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .height(42.dp)
+                            .height(40.dp)
                             .testTag("smart_paste_resume_button")
                     ) {
-                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(17.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("Resume", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                    }
-                } else {
-                    Button(
-                        onClick = onDoneBack,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = palette.actionKeySurface,
-                            contentColor = palette.actionKeyContent
-                        ),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(42.dp)
-                    ) {
-                        Text("Done", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                     }
                 }
 
@@ -634,35 +619,33 @@ private fun SmartPasteActiveProgressView(
                     border = BorderStroke(1.dp, palette.keyBorder),
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier
-                        .height(42.dp)
+                        .height(40.dp)
                         .testTag("smart_paste_restart_button")
                 ) {
                     Icon(
                         imageVector = Icons.Default.Replay,
                         contentDescription = "Restart Smart Paste",
                         tint = palette.chipText,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(17.dp)
                     )
                 }
 
-                if (state.isActive) {
-                    OutlinedButton(
-                        onClick = onStop,
-                        border = BorderStroke(1.dp, palette.accent),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier
-                            .height(42.dp)
-                            .testTag("smart_paste_stop_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Stop,
-                            contentDescription = "Stop Smart Paste",
-                            tint = palette.accent,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text("Stop", color = palette.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    }
+                OutlinedButton(
+                    onClick = onStop,
+                    border = BorderStroke(1.dp, palette.accent),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .height(40.dp)
+                        .testTag("smart_paste_stop_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Stop,
+                        contentDescription = "Stop Smart Paste",
+                        tint = palette.accent,
+                        modifier = Modifier.size(17.dp)
+                    )
+                    Spacer(Modifier.width(3.dp))
+                    Text("Stop", color = palette.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }

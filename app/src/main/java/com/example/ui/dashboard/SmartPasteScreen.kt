@@ -102,34 +102,107 @@ fun SmartPasteSettingsScreen(
                 }
             }
 
-            // Instant Paste Quick Toggle
+            // Smart Mode vs Instant Mode Selector (also governs Long-press V shortcut)
             item {
+                val isInstantMode = config.instantPasteOverride || config.profile == SmartPasteProfile.INSTANT
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     shape = MaterialTheme.shapes.large
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Always Use Instant Paste", style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                "Bypass progressive cadence and commit clipboard text immediately.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Switch(
-                            checked = config.instantPasteOverride,
-                            onCheckedChange = { onUpdateConfig(config.copy(instantPasteOverride = it)) },
-                            modifier = Modifier.testTag("instant_paste_override_switch")
+                        Text("Paste Mode (Panel & Long-Press V)", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            text = "Choose how LumaTyper pastes when you trigger Smart Paste or long-press V on the keyboard.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Surface(
+                                color = if (!isInstantMode) {
+                                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                                },
+                                border = BorderStroke(
+                                    width = if (!isInstantMode) 1.5.dp else 1.dp,
+                                    color = if (!isInstantMode) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outlineVariant
+                                ),
+                                shape = MaterialTheme.shapes.medium,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(MaterialTheme.shapes.medium)
+                                    .clickable {
+                                        val nextProfile = if (config.profile == SmartPasteProfile.INSTANT) {
+                                            SmartPasteProfile.MODERATE_HUMAN
+                                        } else {
+                                            config.profile
+                                        }
+                                        onUpdateConfig(
+                                            config.copy(
+                                                profile = nextProfile,
+                                                instantPasteOverride = false
+                                            )
+                                        )
+                                    }
+                                    .testTag("mode_smart_paste_card")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Text("Smart Mode", style = MaterialTheme.typography.titleSmall)
+                                    Text(
+                                        "Human-paced streaming paste",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                color = if (isInstantMode) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                                },
+                                border = BorderStroke(
+                                    width = if (isInstantMode) 1.5.dp else 1.dp,
+                                    color = if (isInstantMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                                ),
+                                shape = MaterialTheme.shapes.medium,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(MaterialTheme.shapes.medium)
+                                    .clickable {
+                                        onUpdateConfig(
+                                            config.copy(
+                                                profile = SmartPasteProfile.INSTANT,
+                                                instantPasteOverride = true
+                                            )
+                                        )
+                                    }
+                                    .testTag("mode_instant_paste_card")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Text("Instant Mode", style = MaterialTheme.typography.titleSmall)
+                                    Text(
+                                        "Immediate one-shot paste",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -140,7 +213,11 @@ fun SmartPasteSettingsScreen(
                 Spacer(Modifier.height(8.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SmartPasteProfile.entries.forEach { profile ->
-                        val selected = config.profile == profile && !config.instantPasteOverride
+                        val selected = if (config.instantPasteOverride) {
+                            profile == SmartPasteProfile.INSTANT
+                        } else {
+                            config.profile == profile
+                        }
                         Card(
                             colors = CardDefaults.cardColors(
                                 containerColor = if (selected) {

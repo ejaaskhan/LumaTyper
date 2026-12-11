@@ -10,9 +10,11 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.core.model.HapticStrength
 import com.example.core.model.KeyboardLanguage
 import com.example.core.model.KeyboardSettings
 import com.example.core.model.KeyboardThemeType
+import com.example.core.model.OneHandedMode
 import com.example.core.model.SmartPasteConfig
 import com.example.core.model.SmartPasteProfile
 import com.example.core.model.SpacebarSwipeMode
@@ -36,10 +38,17 @@ class SettingsRepository(private val context: Context) {
         val CUSTOM_OVERLAY_OPACITY = floatPreferencesKey("custom_overlay_opacity")
         val HEIGHT_SCALE = floatPreferencesKey("height_scale")
         val FONT_SIZE_SCALE = floatPreferencesKey("font_size_scale")
+        val KEY_CORNER_RADIUS = floatPreferencesKey("key_corner_radius")
+        val SHOW_KEY_BORDERS = booleanPreferencesKey("show_key_borders")
+        val SHOW_SUB_KEY_HINTS = booleanPreferencesKey("show_sub_key_hints")
+        val ONE_HANDED_MODE = stringPreferencesKey("one_handed_mode")
+        val BOTTOM_PADDING_DP = floatPreferencesKey("bottom_padding_dp")
+        val LONG_PRESS_SHORTCUTS = booleanPreferencesKey("long_press_shortcuts")
         val SHOW_NUMBER_ROW = booleanPreferencesKey("show_number_row")
         val ANIMATIONS_ENABLED = booleanPreferencesKey("animations_enabled")
         val SOUND_ENABLED = booleanPreferencesKey("sound_enabled")
         val HAPTIC_ENABLED = booleanPreferencesKey("haptic_enabled")
+        val HAPTIC_STRENGTH = stringPreferencesKey("haptic_strength")
         val AUTO_CAP = booleanPreferencesKey("auto_cap")
         val INTELLIGENT_PUNCT = booleanPreferencesKey("intelligent_punct")
         val AUTOCORRECT = booleanPreferencesKey("autocorrect")
@@ -68,10 +77,17 @@ class SettingsRepository(private val context: Context) {
             customOverlayOpacity = prefs[Keys.CUSTOM_OVERLAY_OPACITY] ?: 0.42f,
             keyboardHeightScale = prefs[Keys.HEIGHT_SCALE] ?: 1.0f,
             keyFontSizeScale = prefs[Keys.FONT_SIZE_SCALE] ?: 1.0f,
+            keyCornerRadiusDp = prefs[Keys.KEY_CORNER_RADIUS] ?: 9f,
+            showKeyBorders = prefs[Keys.SHOW_KEY_BORDERS] ?: true,
+            showSubKeyHints = prefs[Keys.SHOW_SUB_KEY_HINTS] ?: true,
+            oneHandedMode = OneHandedMode.fromId(prefs[Keys.ONE_HANDED_MODE]),
+            bottomPaddingDp = prefs[Keys.BOTTOM_PADDING_DP] ?: 4f,
+            longPressShortcutsEnabled = prefs[Keys.LONG_PRESS_SHORTCUTS] ?: true,
             showNumberRow = prefs[Keys.SHOW_NUMBER_ROW] ?: true,
             animationsEnabled = prefs[Keys.ANIMATIONS_ENABLED] ?: true,
             soundEnabled = prefs[Keys.SOUND_ENABLED] ?: false,
             hapticEnabled = prefs[Keys.HAPTIC_ENABLED] ?: true,
+            hapticStrength = HapticStrength.fromId(prefs[Keys.HAPTIC_STRENGTH]),
             autoCapitalization = prefs[Keys.AUTO_CAP] ?: true,
             intelligentPunctuation = prefs[Keys.INTELLIGENT_PUNCT] ?: true,
             autocorrectEnabled = prefs[Keys.AUTOCORRECT] ?: true,
@@ -119,11 +135,35 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun setKeyboardHeightScale(scale: Float) {
-        context.lumaDataStore.edit { it[Keys.HEIGHT_SCALE] = scale.coerceIn(0.85f, 1.2f) }
+        context.lumaDataStore.edit { it[Keys.HEIGHT_SCALE] = scale.coerceIn(0.75f, 1.35f) }
     }
 
     suspend fun setKeyFontSizeScale(scale: Float) {
-        context.lumaDataStore.edit { it[Keys.FONT_SIZE_SCALE] = scale.coerceIn(0.85f, 1.2f) }
+        context.lumaDataStore.edit { it[Keys.FONT_SIZE_SCALE] = scale.coerceIn(0.85f, 1.25f) }
+    }
+
+    suspend fun setKeyCornerRadiusDp(radius: Float) {
+        context.lumaDataStore.edit { it[Keys.KEY_CORNER_RADIUS] = radius.coerceIn(4f, 16f) }
+    }
+
+    suspend fun setShowKeyBorders(enabled: Boolean) {
+        context.lumaDataStore.edit { it[Keys.SHOW_KEY_BORDERS] = enabled }
+    }
+
+    suspend fun setShowSubKeyHints(enabled: Boolean) {
+        context.lumaDataStore.edit { it[Keys.SHOW_SUB_KEY_HINTS] = enabled }
+    }
+
+    suspend fun setOneHandedMode(mode: OneHandedMode) {
+        context.lumaDataStore.edit { it[Keys.ONE_HANDED_MODE] = mode.id }
+    }
+
+    suspend fun setBottomPaddingDp(dp: Float) {
+        context.lumaDataStore.edit { it[Keys.BOTTOM_PADDING_DP] = dp.coerceIn(0f, 24f) }
+    }
+
+    suspend fun setLongPressShortcutsEnabled(enabled: Boolean) {
+        context.lumaDataStore.edit { it[Keys.LONG_PRESS_SHORTCUTS] = enabled }
     }
 
     suspend fun setShowNumberRow(enabled: Boolean) {
@@ -140,6 +180,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setHapticEnabled(enabled: Boolean) {
         context.lumaDataStore.edit { it[Keys.HAPTIC_ENABLED] = enabled }
+    }
+
+    suspend fun setHapticStrength(strength: HapticStrength) {
+        context.lumaDataStore.edit { it[Keys.HAPTIC_STRENGTH] = strength.id }
     }
 
     suspend fun setAutoCapitalization(enabled: Boolean) {

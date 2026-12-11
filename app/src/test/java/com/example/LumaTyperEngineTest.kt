@@ -1,5 +1,7 @@
 package com.example
 
+import android.view.inputmethod.EditorInfo
+import com.example.core.model.EnterActionType
 import com.example.core.model.KeyboardLanguage
 import com.example.core.model.SmartPasteConfig
 import com.example.core.model.SmartPasteProfile
@@ -9,6 +11,7 @@ import com.example.engine.smartpaste.GraphemeSegmenter
 import com.example.engine.smartpaste.SmartPasteEngine
 import com.example.engine.smartpaste.TextCommitTarget
 import com.example.engine.suggestion.SuggestionEngine
+import com.example.ime.LumaTyperImeService
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -189,5 +192,75 @@ class LumaTyperEngineTest {
             nextWordEnabled = true
         )
         assertTrue(enEmoji.any { it.text == "❤️" && it.isEmoji })
+    }
+
+    @Test
+    fun suggestionEngineDetectsTranspositionsAndQwertyAdjacentTypos() {
+        // Adjacent transpositions & missing letters
+        assertEquals("keyboard", suggestions.autoCorrectEnglishWord("keybaord", true))
+        assertEquals("tomorrow", suggestions.autoCorrectEnglishWord("tomorow", true))
+        assertEquals("beautiful", suggestions.autoCorrectEnglishWord("beautful", true))
+        assertEquals("thanks", suggestions.autoCorrectEnglishWord("thsnks", true))
+        assertEquals("problem", suggestions.autoCorrectEnglishWord("problrm", true))
+        assertEquals("good", suggestions.autoCorrectEnglishWord("gppd", true))
+
+        // Suggestion bar ranks accurate spelling fix as primary
+        val candidates = suggestions.suggest(
+            language = KeyboardLanguage.ENGLISH,
+            composingWord = "keybaord",
+            previousWord = "",
+            personalWords = emptyList(),
+            autocorrectEnabled = true,
+            nextWordEnabled = true
+        )
+        assertTrue(
+            "Expected 'keyboard' in suggestions, got ${candidates.map { it.text }}",
+            candidates.any { it.text.equals("keyboard", ignoreCase = true) }
+        )
+
+        // Fuzzy Bangla Avro suggestion for common phonetic spelling variants
+        val bnCandidates = suggestions.suggest(
+            language = KeyboardLanguage.BANGLA_AVRO,
+            composingWord = "bhalobasi",
+            previousWord = "",
+            personalWords = emptyList(),
+            autocorrectEnabled = true,
+            nextWordEnabled = true
+        )
+        assertTrue(
+            "Expected ভালোবাসি in Bangla suggestions, got ${bnCandidates.map { it.text }}",
+            bnCandidates.any { it.text == "ভালোবাসি" || it.text == "ভালবাসি" }
+        )
+    }
+
+    @Test
+    fun enterActionOptionsResolveAccurately() {
+        assertEquals(EnterActionType.RETURN, LumaTyperImeService.resolveEnterAction(null))
+        assertEquals(
+            EnterActionType.SEARCH,
+            LumaTyperImeService.resolveEnterActionFromOptions(EditorInfo.IME_ACTION_SEARCH)
+        )
+        assertEquals(
+            EnterActionType.SEND,
+            LumaTyperImeService.resolveEnterActionFromOptions(EditorInfo.IME_ACTION_SEND)
+        )
+        assertEquals(
+            EnterActionType.DONE,
+            LumaTyperImeService.resolveEnterActionFromOptions(EditorInfo.IME_ACTION_DONE)
+        )
+        assertEquals(
+            EnterActionType.NEXT,
+            LumaTyperImeService.resolveEnterActionFromOptions(EditorInfo.IME_ACTION_NEXT)
+        )
+        assertEquals(
+            EnterActionType.GO,
+            LumaTyperImeService.resolveEnterActionFromOptions(EditorInfo.IME_ACTION_GO)
+        )
+        assertEquals(
+            EnterActionType.RETURN,
+            LumaTyperImeService.resolveEnterActionFromOptions(
+                EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_ENTER_ACTION
+            )
+        )
     }
 }

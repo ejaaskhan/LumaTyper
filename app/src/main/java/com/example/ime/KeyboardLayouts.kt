@@ -2,10 +2,19 @@ package com.example.ime
 
 import com.example.core.model.KeyboardLanguage
 
+enum class KeyShortcutAction {
+    NONE,
+    CUT,
+    COPY,
+    PASTE
+}
+
 data class KeySpec(
     val primary: String,
     val hint: String? = null,
     val longPressOptions: List<String> = emptyList(),
+    val shortcutAction: KeyShortcutAction = KeyShortcutAction.NONE,
+    val shortcutHint: String? = null,
     val weight: Float = 1f
 )
 
@@ -70,16 +79,15 @@ object KeyboardLayouts {
         ),
         listOf(
             KeySpec("z", hint = "*", longPressOptions = listOf("*")),
-            KeySpec("x", hint = "\"", longPressOptions = listOf("\"")),
-            KeySpec("c", hint = "'", longPressOptions = listOf("'", "ç", "©")),
-            KeySpec("v", hint = ":", longPressOptions = listOf(":")),
+            KeySpec("x", hint = "\"", longPressOptions = listOf("\""), shortcutAction = KeyShortcutAction.CUT, shortcutHint = "✂"),
+            KeySpec("c", hint = "'", longPressOptions = listOf("'", "ç", "©"), shortcutAction = KeyShortcutAction.COPY, shortcutHint = "⧉"),
+            KeySpec("v", hint = ":", longPressOptions = listOf(":"), shortcutAction = KeyShortcutAction.PASTE, shortcutHint = "📋"),
             KeySpec("b", hint = ";", longPressOptions = listOf(";")),
             KeySpec("n", hint = "!", longPressOptions = listOf("!", "ñ")),
             KeySpec("m", hint = "?", longPressOptions = listOf("?"))
         )
     )
 
-    // Avro Phonetic uses QWERTY Roman keys with subtle Bangla phonetic hints & Avro-case long-press helpers
     private val banglaAvroLetterRows: List<List<KeySpec>> = listOf(
         listOf(
             KeySpec("q", hint = "ক", longPressOptions = listOf("১", "ক")),
@@ -106,9 +114,9 @@ object KeyboardLayouts {
         ),
         listOf(
             KeySpec("z", hint = "য", longPressOptions = listOf("Z", "্য", "য")),
-            KeySpec("x", hint = "ক্স", longPressOptions = listOf("ক্ষ")),
-            KeySpec("c", hint = "চ", longPressOptions = listOf("ch", "chh", "চ", "ছ")),
-            KeySpec("v", hint = "ভ", longPressOptions = listOf("ভ")),
+            KeySpec("x", hint = "ক্স", longPressOptions = listOf("ক্ষ"), shortcutAction = KeyShortcutAction.CUT, shortcutHint = "✂"),
+            KeySpec("c", hint = "চ", longPressOptions = listOf("ch", "chh", "চ", "ছ"), shortcutAction = KeyShortcutAction.COPY, shortcutHint = "⧉"),
+            KeySpec("v", hint = "ভ", longPressOptions = listOf("ভ"), shortcutAction = KeyShortcutAction.PASTE, shortcutHint = "📋"),
             KeySpec("b", hint = "ব", longPressOptions = listOf("bh", "ভ", "ব")),
             KeySpec("n", hint = "ন", longPressOptions = listOf("N", "ng", "Ng", "NG", "ণ", "ং")),
             KeySpec("m", hint = "ম", longPressOptions = listOf("^", "ঁ", "ম"))
@@ -152,6 +160,7 @@ object KeyboardLayouts {
         listOf("%", "©", "®", "™", "✓", "[", "]", "<", ">").map { KeySpec(it) }
     )
 
+    val commaLongPressOptions = listOf(",", ";", ":", "'", "\"", "!", "?", "-")
     val punctuationLongPressEnglish = listOf(".", ",", "?", "!", "…", "'", "\"", ":", ";", "-")
     val punctuationLongPressBangla = listOf("।", ".", ",", "?", "!", "…", "৳", "ঁ", "ঃ", "—")
 }

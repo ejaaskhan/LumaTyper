@@ -24,6 +24,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -36,19 +37,29 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.automirrored.filled.KeyboardReturn
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentPasteGo
 import androidx.compose.material.icons.filled.EmojiEmotions
 import androidx.compose.material.icons.filled.KeyboardCapslock
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -57,6 +68,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,16 +84,21 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.example.core.model.ClipboardSession
+import com.example.core.model.EnterActionType
 import com.example.core.model.KeyboardLanguage
 import com.example.core.model.KeyboardPage
 import com.example.core.model.KeyboardPanel
 import com.example.core.model.KeyboardSettings
+import com.example.core.model.OneHandedMode
 import com.example.core.model.ShiftState
 import com.example.core.model.SmartPasteProfile
 import com.example.core.model.SmartPasteState
+import com.example.core.model.SmartPasteStatus
 import com.example.core.model.SpacebarSwipeMode
 import com.example.core.model.SuggestionCandidate
 import com.example.data.db.ClipboardHistoryEntity
@@ -103,8 +120,11 @@ fun LumaKeyboardView(
     panel: KeyboardPanel,
     composingDisplay: String,
     suggestions: List<SuggestionCandidate>,
+    headerStatusMessage: String?,
     isSensitiveField: Boolean,
-    enterActionLabel: String,
+    enterActionType: EnterActionType,
+    clipboardSessions: List<ClipboardSession>,
+    activeSessionId: Long,
     smartPasteDraft: String,
     smartPasteState: SmartPasteState,
     smartPasteEtaMs: Long,
@@ -113,6 +133,9 @@ fun LumaKeyboardView(
     reducedMotion: Boolean,
     onCharacterKey: (String) -> Unit,
     onLongPressCharacter: (String) -> Unit,
+    onShortcutCut: () -> Unit,
+    onShortcutCopy: () -> Unit,
+    onShortcutPaste: () -> Unit,
     onBackspace: () -> Unit,
     onShiftTap: () -> Unit,
     onShiftDoubleTap: () -> Unit,
@@ -124,6 +147,9 @@ fun LumaKeyboardView(
     onPanelChange: (KeyboardPanel) -> Unit,
     onSuggestionTap: (SuggestionCandidate) -> Unit,
     onOpenSmartPaste: () -> Unit,
+    onSelectSession: (Long) -> Unit,
+    onCreateSessionFromClipboard: () -> Unit,
+    onCloseSession: (Long) -> Unit,
     onSmartPasteDraftChange: (String) -> Unit,
     onRefreshClipboard: () -> Unit,
     onSmartPasteProfileChange: (SmartPasteProfile) -> Unit,
@@ -148,9 +174,23 @@ fun LumaKeyboardView(
     val palette = remember(settings) { KeyboardThemeManager.resolve(settings) }
     val animate = settings.animationsEnabled && !reducedMotion
     var activeLongPressOptions by remember { mutableStateOf<List<String>>(emptyList()) }
+    var toolsExpanded by remember { mutableStateOf(false) }
 
     val baseRowHeight = (46f * settings.keyboardHeightScale).dp
     val keyFontSp = (18f * settings.keyFontSizeScale).sp
+    val keyCornerDp = settings.keyCornerRadiusDp.dp
+    val showBorders = settings.showKeyBorders
+    val showHints = settings.showSubKeyHints
+
+    val oneHandedModifier = when (settings.oneHandedMode) {
+        OneHandedMode.OFF -> Modifier.fillMaxWidth()
+        OneHandedMode.LEFT -> Modifier.fillMaxWidth(0.86f)
+        OneHandedMode.RIGHT -> Modifier.fillMaxWidth(0.86f)
+    }
+    val oneHandedAlignment = when (settings.oneHandedMode) {
+        OneHandedMode.RIGHT -> Alignment.CenterEnd
+        else -> Alignment.CenterStart
+    }
 
     Box(
         modifier = modifier
@@ -158,311 +198,226 @@ fun LumaKeyboardView(
             .background(palette.backgroundGradient)
             .testTag("luma_keyboard_root")
     ) {
-        // Painted museum / parchment / custom photo backdrop
         KeyboardBackdropLayer(palette = palette)
 
-        Column(modifier = Modifier.fillMaxWidth()) {
-            // Top Utility & Suggestion Strip
-            KeyboardTopBar(
-                palette = palette,
-                language = settings.language,
-                composingDisplay = composingDisplay,
-                suggestions = suggestions,
-                isSensitiveField = isSensitiveField,
-                activePanel = panel,
-                smartPasteActive = smartPasteState.isActive,
-                smartPasteProgress = smartPasteState.progress,
-                onSuggestionTap = onSuggestionTap,
-                onOpenSmartPaste = onOpenSmartPaste,
-                onToggleEmoji = {
-                    onPanelChange(if (panel == KeyboardPanel.EMOJI) KeyboardPanel.KEYBOARD else KeyboardPanel.EMOJI)
-                },
-                onToggleEditing = {
-                    onPanelChange(if (panel == KeyboardPanel.TEXT_EDITING) KeyboardPanel.KEYBOARD else KeyboardPanel.TEXT_EDITING)
-                },
-                onVoiceInput = onVoiceInput,
-                onOpenSettings = onOpenSettings
-            )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = settings.bottomPaddingDp.dp),
+            contentAlignment = oneHandedAlignment
+        ) {
+            Column(modifier = oneHandedModifier) {
+                // Minimal Single-Row 44dp Header
+                if (panel == KeyboardPanel.KEYBOARD) {
+                    MinimalKeyboardHeader(
+                        palette = palette,
+                        language = settings.language,
+                        composingDisplay = composingDisplay,
+                        suggestions = suggestions,
+                        headerStatusMessage = headerStatusMessage,
+                        isSensitiveField = isSensitiveField,
+                        smartPasteState = smartPasteState,
+                        toolsExpanded = toolsExpanded,
+                        onToggleTools = { toolsExpanded = !toolsExpanded },
+                        onSuggestionTap = onSuggestionTap,
+                        onOpenSmartPaste = onOpenSmartPaste,
+                        onPauseSmartPaste = onPauseSmartPaste,
+                        onResumeSmartPaste = onResumeSmartPaste,
+                        onStopSmartPaste = onStopSmartPaste,
+                        onOpenEmoji = {
+                            toolsExpanded = false
+                            onPanelChange(KeyboardPanel.EMOJI)
+                        },
+                        onOpenEditing = {
+                            toolsExpanded = false
+                            onPanelChange(KeyboardPanel.TEXT_EDITING)
+                        },
+                        onVoiceInput = onVoiceInput,
+                        onOpenSettings = onOpenSettings
+                    )
+                }
 
-            // Long-press character picker overlay strip
-            AnimatedVisibility(visible = activeLongPressOptions.isNotEmpty()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(palette.toolbarSurface)
-                        .padding(horizontal = 8.dp, vertical = 5.dp)
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    activeLongPressOptions.forEach { alt ->
+                // Long-press secondary character picker strip
+                AnimatedVisibility(visible = activeLongPressOptions.isNotEmpty() && panel == KeyboardPanel.KEYBOARD) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(palette.toolbarSurface)
+                            .padding(horizontal = 8.dp, vertical = 5.dp)
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        activeLongPressOptions.forEach { alt ->
+                            Surface(
+                                color = palette.keySurface,
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, palette.accent),
+                                modifier = Modifier
+                                    .height(36.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        onLongPressCharacter(alt)
+                                        activeLongPressOptions = emptyList()
+                                    }
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = alt,
+                                        color = palette.keyText,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
                         Surface(
-                            color = palette.keySurface,
+                            color = palette.specialKeySurface,
                             shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, palette.accent),
                             modifier = Modifier
                                 .height(36.dp)
                                 .clip(RoundedCornerShape(8.dp))
-                                .clickable {
-                                    onLongPressCharacter(alt)
-                                    activeLongPressOptions = emptyList()
-                                }
+                                .clickable { activeLongPressOptions = emptyList() }
                         ) {
                             Box(
-                                modifier = Modifier.padding(horizontal = 12.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(
-                                    text = alt,
-                                    color = palette.keyText,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
+                                Text("✕", color = palette.chipText, fontSize = 13.sp)
                             }
                         }
                     }
-                    Surface(
-                        color = palette.specialKeySurface,
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier
-                            .height(36.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { activeLongPressOptions = emptyList() }
-                    ) {
-                        Box(
-                            modifier = Modifier.padding(horizontal = 10.dp),
-                            contentAlignment = Alignment.Center
+                }
+
+                // Main Content Panel
+                when (panel) {
+                    KeyboardPanel.SMART_PASTE -> {
+                        SmartPasteImePanel(
+                            palette = palette,
+                            isSensitiveField = isSensitiveField,
+                            sessions = clipboardSessions,
+                            activeSessionId = activeSessionId,
+                            onSelectSession = onSelectSession,
+                            onCreateSessionFromClipboard = onCreateSessionFromClipboard,
+                            onCloseSession = onCloseSession,
+                            draftText = smartPasteDraft,
+                            onDraftTextChange = onSmartPasteDraftChange,
+                            onRefreshClipboard = onRefreshClipboard,
+                            smartPasteConfig = settings.smartPasteConfig,
+                            onSelectProfile = onSmartPasteProfileChange,
+                            smartPasteState = smartPasteState,
+                            estimatedDurationMs = smartPasteEtaMs,
+                            clipboardHistory = clipboardHistory,
+                            historyEnabled = settings.clipboardHistoryEnabled,
+                            onSelectHistoryItem = onSelectHistoryItem,
+                            onTogglePinHistory = onTogglePinHistory,
+                            onDeleteHistoryItem = onDeleteHistoryItem,
+                            onStartSmartPaste = onStartSmartPaste,
+                            onInstantPaste = onInstantPaste,
+                            onPause = onPauseSmartPaste,
+                            onResume = onResumeSmartPaste,
+                            onStop = onStopSmartPaste,
+                            onRestart = onRestartSmartPaste,
+                            onClose = { onPanelChange(KeyboardPanel.KEYBOARD) }
+                        )
+                    }
+
+                    KeyboardPanel.EMOJI -> {
+                        EmojiPickerPanel(
+                            palette = palette,
+                            recentEmojis = recentEmojis,
+                            onEmojiSelected = onEmojiSelected,
+                            onBackspace = onBackspace,
+                            onClose = { onPanelChange(KeyboardPanel.KEYBOARD) }
+                        )
+                    }
+
+                    KeyboardPanel.TEXT_EDITING -> {
+                        TextEditingPanel(
+                            palette = palette,
+                            isSensitiveField = isSensitiveField,
+                            onMoveCursor = onMoveCursor,
+                            onSelectAll = onSelectAll,
+                            onCut = onCut,
+                            onCopy = onCopy,
+                            onPaste = onPaste,
+                            onClose = { onPanelChange(KeyboardPanel.KEYBOARD) }
+                        )
+                    }
+
+                    KeyboardPanel.KEYBOARD -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp, vertical = 5.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
-                            Text("✕", color = palette.chipText, fontSize = 13.sp)
-                        }
-                    }
-                }
-            }
-
-            // Main Body: Keyboard | Smart Paste | Emoji | Editing
-            when (panel) {
-                KeyboardPanel.SMART_PASTE -> {
-                    SmartPasteImePanel(
-                        palette = palette,
-                        language = settings.language,
-                        isSensitiveField = isSensitiveField,
-                        draftText = smartPasteDraft,
-                        onDraftTextChange = onSmartPasteDraftChange,
-                        onRefreshClipboard = onRefreshClipboard,
-                        smartPasteConfig = settings.smartPasteConfig,
-                        onSelectProfile = onSmartPasteProfileChange,
-                        smartPasteState = smartPasteState,
-                        estimatedDurationMs = smartPasteEtaMs,
-                        clipboardHistory = clipboardHistory,
-                        historyEnabled = settings.clipboardHistoryEnabled,
-                        onSelectHistoryItem = onSelectHistoryItem,
-                        onTogglePinHistory = onTogglePinHistory,
-                        onDeleteHistoryItem = onDeleteHistoryItem,
-                        onStartSmartPaste = onStartSmartPaste,
-                        onInstantPaste = onInstantPaste,
-                        onPause = onPauseSmartPaste,
-                        onResume = onResumeSmartPaste,
-                        onStop = onStopSmartPaste,
-                        onRestart = onRestartSmartPaste,
-                        onClose = { onPanelChange(KeyboardPanel.KEYBOARD) }
-                    )
-                }
-
-                KeyboardPanel.EMOJI -> {
-                    EmojiPickerPanel(
-                        palette = palette,
-                        recentEmojis = recentEmojis,
-                        onEmojiSelected = onEmojiSelected,
-                        onBackspace = onBackspace,
-                        onClose = { onPanelChange(KeyboardPanel.KEYBOARD) }
-                    )
-                }
-
-                KeyboardPanel.TEXT_EDITING -> {
-                    TextEditingPanel(
-                        palette = palette,
-                        isSensitiveField = isSensitiveField,
-                        onMoveCursor = onMoveCursor,
-                        onSelectAll = onSelectAll,
-                        onCut = onCut,
-                        onCopy = onCopy,
-                        onPaste = onPaste,
-                        onClose = { onPanelChange(KeyboardPanel.KEYBOARD) }
-                    )
-                }
-
-                KeyboardPanel.KEYBOARD -> {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 4.dp, vertical = 6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        // Optional dedicated Number Row
-                        if (settings.showNumberRow && page == KeyboardPage.LETTERS) {
-                            val numRow = if (settings.language == KeyboardLanguage.BANGLA_AVRO) {
-                                KeyboardLayouts.banglaNumbersRow
-                            } else {
-                                KeyboardLayouts.englishNumbersRow
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                numRow.forEach { spec ->
-                                    LumaKeyCap(
-                                        label = spec.primary,
-                                        subHint = spec.hint,
-                                        palette = palette,
-                                        height = (36f * settings.keyboardHeightScale).dp,
-                                        fontSizeSp = (14f * settings.keyFontSizeScale).sp,
-                                        animate = animate,
-                                        onTap = {
-                                            activeLongPressOptions = emptyList()
-                                            onCharacterKey(spec.primary)
-                                        },
-                                        onLongPress = if (spec.longPressOptions.isNotEmpty()) {
-                                            { activeLongPressOptions = spec.longPressOptions }
-                                        } else null,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                            }
-                        }
-
-                        when (page) {
-                            KeyboardPage.LETTERS -> {
-                                val rows = KeyboardLayouts.letterRows(settings.language)
-                                // Row 1 (10 keys)
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    rows[0].forEach { spec ->
-                                        val display = applyShiftLabel(spec.primary, shiftState)
-                                        LumaKeyCap(
-                                            label = display,
-                                            subHint = if (settings.showNumberRow && settings.language == KeyboardLanguage.ENGLISH) null else spec.hint,
-                                            palette = palette,
-                                            height = baseRowHeight,
-                                            fontSizeSp = keyFontSp,
-                                            animate = animate,
-                                            onTap = {
-                                                activeLongPressOptions = emptyList()
-                                                onCharacterKey(display)
-                                            },
-                                            onLongPress = if (spec.longPressOptions.isNotEmpty()) {
-                                                { activeLongPressOptions = spec.longPressOptions }
-                                            } else null,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    }
-                                }
-
-                                // Row 2 (9 keys centered with side spacers)
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 14.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    rows[1].forEach { spec ->
-                                        val display = applyShiftLabel(spec.primary, shiftState)
-                                        LumaKeyCap(
-                                            label = display,
-                                            subHint = spec.hint,
-                                            palette = palette,
-                                            height = baseRowHeight,
-                                            fontSizeSp = keyFontSp,
-                                            animate = animate,
-                                            onTap = {
-                                                activeLongPressOptions = emptyList()
-                                                onCharacterKey(display)
-                                            },
-                                            onLongPress = if (spec.longPressOptions.isNotEmpty()) {
-                                                { activeLongPressOptions = spec.longPressOptions }
-                                            } else null,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    }
-                                }
-
-                                // Row 3 (Shift + 7 keys + Backspace)
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    ShiftKeyCap(
-                                        shiftState = shiftState,
-                                        palette = palette,
-                                        height = baseRowHeight,
-                                        onTap = onShiftTap,
-                                        onDoubleTap = onShiftDoubleTap,
-                                        modifier = Modifier.weight(1.45f)
-                                    )
-                                    rows[2].forEach { spec ->
-                                        val display = applyShiftLabel(spec.primary, shiftState)
-                                        LumaKeyCap(
-                                            label = display,
-                                            subHint = spec.hint,
-                                            palette = palette,
-                                            height = baseRowHeight,
-                                            fontSizeSp = keyFontSp,
-                                            animate = animate,
-                                            onTap = {
-                                                activeLongPressOptions = emptyList()
-                                                onCharacterKey(display)
-                                            },
-                                            onLongPress = if (spec.longPressOptions.isNotEmpty()) {
-                                                { activeLongPressOptions = spec.longPressOptions }
-                                            } else null,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    }
-                                    RepeatableBackspaceKey(
-                                        palette = palette,
-                                        height = baseRowHeight,
-                                        onBackspace = onBackspace,
-                                        modifier = Modifier.weight(1.45f)
-                                    )
-                                }
-                            }
-
-                            KeyboardPage.SYMBOLS_1, KeyboardPage.SYMBOLS_2 -> {
-                                val symRows = if (page == KeyboardPage.SYMBOLS_1) {
-                                    KeyboardLayouts.symbolsPage1(settings.language)
+                            // Optional dedicated Number Row
+                            if (settings.showNumberRow && page == KeyboardPage.LETTERS) {
+                                val numRow = if (settings.language == KeyboardLanguage.BANGLA_AVRO) {
+                                    KeyboardLayouts.banglaNumbersRow
                                 } else {
-                                    KeyboardLayouts.symbolsPage2
+                                    KeyboardLayouts.englishNumbersRow
                                 }
-                                symRows.forEachIndexed { rowIndex, row ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    numRow.forEach { spec ->
+                                        LumaKeyCap(
+                                            label = spec.primary,
+                                            subHint = if (showHints) spec.hint else null,
+                                            palette = palette,
+                                            height = (35f * settings.keyboardHeightScale).dp,
+                                            fontSizeSp = (14f * settings.keyFontSizeScale).sp,
+                                            cornerRadius = keyCornerDp,
+                                            showBorder = showBorders,
+                                            animate = animate,
+                                            onTap = {
+                                                activeLongPressOptions = emptyList()
+                                                onCharacterKey(spec.primary)
+                                            },
+                                            onLongPress = if (spec.longPressOptions.isNotEmpty()) {
+                                                { activeLongPressOptions = spec.longPressOptions }
+                                            } else null,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+                            }
+
+                            when (page) {
+                                KeyboardPage.LETTERS -> {
+                                    val rows = KeyboardLayouts.letterRows(settings.language)
+                                    // Row 1 (10 keys)
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
-                                        if (rowIndex == 2) {
-                                            SpecialLabelKey(
-                                                label = if (page == KeyboardPage.SYMBOLS_1) "=\\<" else "123",
-                                                palette = palette,
-                                                height = baseRowHeight,
-                                                onTap = {
-                                                    onPageChange(
-                                                        if (page == KeyboardPage.SYMBOLS_1) KeyboardPage.SYMBOLS_2 else KeyboardPage.SYMBOLS_1
-                                                    )
-                                                },
-                                                modifier = Modifier.weight(1.4f)
-                                            )
-                                        }
-                                        row.forEach { spec ->
+                                        rows[0].forEach { spec ->
+                                            val display = applyShiftLabel(spec.primary, shiftState)
+                                            val hintText = if (!showHints) {
+                                                null
+                                            } else if (settings.showNumberRow && settings.language == KeyboardLanguage.ENGLISH) {
+                                                null
+                                            } else {
+                                                spec.hint
+                                            }
                                             LumaKeyCap(
-                                                label = spec.primary,
-                                                subHint = null,
+                                                label = display,
+                                                subHint = hintText,
                                                 palette = palette,
                                                 height = baseRowHeight,
-                                                fontSizeSp = (16f * settings.keyFontSizeScale).sp,
+                                                fontSizeSp = keyFontSp,
+                                                cornerRadius = keyCornerDp,
+                                                showBorder = showBorders,
                                                 animate = animate,
                                                 onTap = {
                                                     activeLongPressOptions = emptyList()
-                                                    onCharacterKey(spec.primary)
+                                                    onCharacterKey(display)
                                                 },
                                                 onLongPress = if (spec.longPressOptions.isNotEmpty()) {
                                                     { activeLongPressOptions = spec.longPressOptions }
@@ -470,95 +425,289 @@ fun LumaKeyboardView(
                                                 modifier = Modifier.weight(1f)
                                             )
                                         }
-                                        if (rowIndex == 2) {
-                                            RepeatableBackspaceKey(
+                                    }
+
+                                    // Row 2 (9 keys centered)
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        rows[1].forEach { spec ->
+                                            val display = applyShiftLabel(spec.primary, shiftState)
+                                            LumaKeyCap(
+                                                label = display,
+                                                subHint = if (showHints) spec.hint else null,
                                                 palette = palette,
                                                 height = baseRowHeight,
-                                                onBackspace = onBackspace,
-                                                modifier = Modifier.weight(1.4f)
+                                                fontSizeSp = keyFontSp,
+                                                cornerRadius = keyCornerDp,
+                                                showBorder = showBorders,
+                                                animate = animate,
+                                                onTap = {
+                                                    activeLongPressOptions = emptyList()
+                                                    onCharacterKey(display)
+                                                },
+                                                onLongPress = if (spec.longPressOptions.isNotEmpty()) {
+                                                    { activeLongPressOptions = spec.longPressOptions }
+                                                } else null,
+                                                modifier = Modifier.weight(1f)
                                             )
+                                        }
+                                    }
+
+                                    // Row 3 (Shift + 7 keys with X/C/V Cut/Copy/Paste long-press + Backspace)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        ShiftKeyCap(
+                                            shiftState = shiftState,
+                                            palette = palette,
+                                            height = baseRowHeight,
+                                            cornerRadius = keyCornerDp,
+                                            showBorder = showBorders,
+                                            onTap = onShiftTap,
+                                            onDoubleTap = onShiftDoubleTap,
+                                            modifier = Modifier.weight(1.45f)
+                                        )
+                                        rows[2].forEach { spec ->
+                                            val display = applyShiftLabel(spec.primary, shiftState)
+                                            val useShortcut = settings.longPressShortcutsEnabled &&
+                                                spec.shortcutAction != KeyShortcutAction.NONE
+                                            val hintText = when {
+                                                !showHints -> null
+                                                useShortcut -> spec.shortcutHint
+                                                else -> spec.hint
+                                            }
+                                            LumaKeyCap(
+                                                label = display,
+                                                subHint = hintText,
+                                                palette = palette,
+                                                height = baseRowHeight,
+                                                fontSizeSp = keyFontSp,
+                                                cornerRadius = keyCornerDp,
+                                                showBorder = showBorders,
+                                                animate = animate,
+                                                onTap = {
+                                                    activeLongPressOptions = emptyList()
+                                                    onCharacterKey(display)
+                                                },
+                                                onLongPress = when {
+                                                    useShortcut && spec.shortcutAction == KeyShortcutAction.CUT -> {
+                                                        {
+                                                            activeLongPressOptions = emptyList()
+                                                            onShortcutCut()
+                                                        }
+                                                    }
+                                                    useShortcut && spec.shortcutAction == KeyShortcutAction.COPY -> {
+                                                        {
+                                                            activeLongPressOptions = emptyList()
+                                                            onShortcutCopy()
+                                                        }
+                                                    }
+                                                    useShortcut && spec.shortcutAction == KeyShortcutAction.PASTE -> {
+                                                        {
+                                                            activeLongPressOptions = emptyList()
+                                                            onShortcutPaste()
+                                                        }
+                                                    }
+                                                    spec.longPressOptions.isNotEmpty() -> {
+                                                        { activeLongPressOptions = spec.longPressOptions }
+                                                    }
+                                                    else -> null
+                                                },
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .testTag("key_${spec.primary}")
+                                            )
+                                        }
+                                        RepeatableBackspaceKey(
+                                            palette = palette,
+                                            height = baseRowHeight,
+                                            cornerRadius = keyCornerDp,
+                                            showBorder = showBorders,
+                                            onBackspace = onBackspace,
+                                            modifier = Modifier.weight(1.45f)
+                                        )
+                                    }
+                                }
+
+                                KeyboardPage.SYMBOLS_1, KeyboardPage.SYMBOLS_2 -> {
+                                    val symRows = if (page == KeyboardPage.SYMBOLS_1) {
+                                        KeyboardLayouts.symbolsPage1(settings.language)
+                                    } else {
+                                        KeyboardLayouts.symbolsPage2
+                                    }
+                                    symRows.forEachIndexed { rowIndex, row ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            if (rowIndex == 2) {
+                                                SpecialLabelKey(
+                                                    label = if (page == KeyboardPage.SYMBOLS_1) "=\\<" else "123",
+                                                    palette = palette,
+                                                    height = baseRowHeight,
+                                                    cornerRadius = keyCornerDp,
+                                                    showBorder = showBorders,
+                                                    onTap = {
+                                                        onPageChange(
+                                                            if (page == KeyboardPage.SYMBOLS_1) KeyboardPage.SYMBOLS_2 else KeyboardPage.SYMBOLS_1
+                                                        )
+                                                    },
+                                                    modifier = Modifier.weight(1.4f)
+                                                )
+                                            }
+                                            row.forEach { spec ->
+                                                LumaKeyCap(
+                                                    label = spec.primary,
+                                                    subHint = null,
+                                                    palette = palette,
+                                                    height = baseRowHeight,
+                                                    fontSizeSp = (16f * settings.keyFontSizeScale).sp,
+                                                    cornerRadius = keyCornerDp,
+                                                    showBorder = showBorders,
+                                                    animate = animate,
+                                                    onTap = {
+                                                        activeLongPressOptions = emptyList()
+                                                        onCharacterKey(spec.primary)
+                                                    },
+                                                    onLongPress = if (spec.longPressOptions.isNotEmpty()) {
+                                                        { activeLongPressOptions = spec.longPressOptions }
+                                                    } else null,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
+                                            if (rowIndex == 2) {
+                                                RepeatableBackspaceKey(
+                                                    palette = palette,
+                                                    height = baseRowHeight,
+                                                    cornerRadius = keyCornerDp,
+                                                    showBorder = showBorders,
+                                                    onBackspace = onBackspace,
+                                                    modifier = Modifier.weight(1.4f)
+                                                )
+                                            }
                                         }
                                     }
                                 }
                             }
-                        }
 
-                        // Bottom Row: ?123 | Comma/Globe | Spacebar (Swipe to Switch Lang) | Period/Dari | Enter
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            SpecialLabelKey(
-                                label = if (page == KeyboardPage.LETTERS) {
-                                    if (settings.language == KeyboardLanguage.BANGLA_AVRO) "১২৩" else "?123"
-                                } else {
-                                    if (settings.language == KeyboardLanguage.BANGLA_AVRO) "অভ্র" else "ABC"
-                                },
-                                palette = palette,
-                                height = baseRowHeight,
-                                onTap = {
-                                    onPageChange(
-                                        if (page == KeyboardPage.LETTERS) KeyboardPage.SYMBOLS_1 else KeyboardPage.LETTERS
-                                    )
-                                },
-                                modifier = Modifier
-                                    .weight(1.3f)
-                                    .testTag("symbols_toggle_key")
-                            )
-
-                            SpecialIconKey(
-                                icon = Icons.Default.Language,
-                                contentDescription = "Switch language",
-                                palette = palette,
-                                height = baseRowHeight,
-                                onTap = onToggleLanguage,
-                                modifier = Modifier
-                                    .weight(1.05f)
-                                    .testTag("language_globe_key")
-                            )
-
-                            SpacebarKey(
-                                language = settings.language,
-                                swipeMode = settings.spacebarSwipeMode,
-                                palette = palette,
-                                height = baseRowHeight,
-                                animate = animate,
-                                onTap = onSpaceTap,
-                                onSwipeLanguage = onToggleLanguage,
-                                onMoveCursorX = { dx -> onMoveCursor(dx, 0) },
-                                modifier = Modifier
-                                    .weight(4.1f)
-                                    .testTag("spacebar_key")
-                            )
-
-                            val periodLabel = if (settings.language == KeyboardLanguage.BANGLA_AVRO) "।" else "."
-                            LumaKeyCap(
-                                label = periodLabel,
-                                subHint = ",",
-                                palette = palette,
-                                height = baseRowHeight,
-                                fontSizeSp = (18f * settings.keyFontSizeScale).sp,
-                                animate = animate,
-                                onTap = { onCharacterKey(periodLabel) },
-                                onLongPress = {
-                                    activeLongPressOptions = if (settings.language == KeyboardLanguage.BANGLA_AVRO) {
-                                        KeyboardLayouts.punctuationLongPressBangla
+                            // Bottom Row: ?123 | Dedicated Comma (,) | Globe | Spacebar | Period/Dari | Smart Enter
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                SpecialLabelKey(
+                                    label = if (page == KeyboardPage.LETTERS) {
+                                        if (settings.language == KeyboardLanguage.BANGLA_AVRO) "১২৩" else "?123"
                                     } else {
-                                        KeyboardLayouts.punctuationLongPressEnglish
-                                    }
-                                },
-                                modifier = Modifier.weight(1.05f)
-                            )
+                                        if (settings.language == KeyboardLanguage.BANGLA_AVRO) "অভ্র" else "ABC"
+                                    },
+                                    palette = palette,
+                                    height = baseRowHeight,
+                                    cornerRadius = keyCornerDp,
+                                    showBorder = showBorders,
+                                    onTap = {
+                                        onPageChange(
+                                            if (page == KeyboardPage.LETTERS) KeyboardPage.SYMBOLS_1 else KeyboardPage.LETTERS
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .weight(1.25f)
+                                        .testTag("symbols_toggle_key")
+                                )
 
-                            EnterActionKey(
-                                label = enterActionLabel,
-                                palette = palette,
-                                height = baseRowHeight,
-                                onTap = onEnterTap,
-                                modifier = Modifier
-                                    .weight(1.55f)
-                                    .testTag("enter_action_key")
-                            )
+                                // Dedicated Comma (,) Button
+                                LumaKeyCap(
+                                    label = ",",
+                                    subHint = if (showHints) ";" else null,
+                                    palette = palette,
+                                    height = baseRowHeight,
+                                    fontSizeSp = (18f * settings.keyFontSizeScale).sp,
+                                    cornerRadius = keyCornerDp,
+                                    showBorder = showBorders,
+                                    animate = animate,
+                                    onTap = {
+                                        activeLongPressOptions = emptyList()
+                                        onCharacterKey(",")
+                                    },
+                                    onLongPress = {
+                                        activeLongPressOptions = KeyboardLayouts.commaLongPressOptions
+                                    },
+                                    modifier = Modifier
+                                        .weight(0.95f)
+                                        .testTag("comma_key")
+                                )
+
+                                SpecialIconKey(
+                                    icon = Icons.Default.Language,
+                                    contentDescription = "Switch language",
+                                    palette = palette,
+                                    height = baseRowHeight,
+                                    cornerRadius = keyCornerDp,
+                                    showBorder = showBorders,
+                                    onTap = onToggleLanguage,
+                                    modifier = Modifier
+                                        .weight(0.90f)
+                                        .testTag("language_globe_key")
+                                )
+
+                                SpacebarKey(
+                                    language = settings.language,
+                                    swipeMode = settings.spacebarSwipeMode,
+                                    palette = palette,
+                                    height = baseRowHeight,
+                                    cornerRadius = keyCornerDp,
+                                    showBorder = showBorders,
+                                    animate = animate,
+                                    onTap = onSpaceTap,
+                                    onSwipeLanguage = onToggleLanguage,
+                                    onMoveCursorX = { dx -> onMoveCursor(dx, 0) },
+                                    modifier = Modifier
+                                        .weight(3.85f)
+                                        .testTag("spacebar_key")
+                                )
+
+                                val periodLabel = if (settings.language == KeyboardLanguage.BANGLA_AVRO) "।" else "."
+                                LumaKeyCap(
+                                    label = periodLabel,
+                                    subHint = if (showHints) "?" else null,
+                                    palette = palette,
+                                    height = baseRowHeight,
+                                    fontSizeSp = (18f * settings.keyFontSizeScale).sp,
+                                    cornerRadius = keyCornerDp,
+                                    showBorder = showBorders,
+                                    animate = animate,
+                                    onTap = {
+                                        activeLongPressOptions = emptyList()
+                                        onCharacterKey(periodLabel)
+                                    },
+                                    onLongPress = {
+                                        activeLongPressOptions = if (settings.language == KeyboardLanguage.BANGLA_AVRO) {
+                                            KeyboardLayouts.punctuationLongPressBangla
+                                        } else {
+                                            KeyboardLayouts.punctuationLongPressEnglish
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .weight(0.95f)
+                                        .testTag("period_key")
+                                )
+
+                                EnterActionKey(
+                                    actionType = enterActionType,
+                                    palette = palette,
+                                    height = baseRowHeight,
+                                    cornerRadius = keyCornerDp,
+                                    onTap = onEnterTap,
+                                    modifier = Modifier
+                                        .weight(1.50f)
+                                        .testTag("enter_action_key")
+                                )
+                            }
                         }
                     }
                 }
@@ -568,7 +717,7 @@ fun LumaKeyboardView(
 }
 
 @Composable
-private fun androidx.compose.foundation.layout.BoxScope.KeyboardBackdropLayer(palette: KeyboardThemePalette) {
+private fun BoxScope.KeyboardBackdropLayer(palette: KeyboardThemePalette) {
     Box(modifier = Modifier.matchParentSize()) {
         if (palette.customBackgroundUri != null) {
             AsyncImage(
@@ -598,172 +747,241 @@ private fun androidx.compose.foundation.layout.BoxScope.KeyboardBackdropLayer(pa
     }
 }
 
+/**
+ * Single minimal 44dp keyboard header combining Smart Paste trigger, live suggestions,
+ * inline Smart Paste progress bar, and collapsible utility icons.
+ */
 @Composable
-private fun KeyboardTopBar(
+private fun MinimalKeyboardHeader(
     palette: KeyboardThemePalette,
     language: KeyboardLanguage,
     composingDisplay: String,
     suggestions: List<SuggestionCandidate>,
+    headerStatusMessage: String?,
     isSensitiveField: Boolean,
-    activePanel: KeyboardPanel,
-    smartPasteActive: Boolean,
-    smartPasteProgress: Float,
+    smartPasteState: SmartPasteState,
+    toolsExpanded: Boolean,
+    onToggleTools: () -> Unit,
     onSuggestionTap: (SuggestionCandidate) -> Unit,
     onOpenSmartPaste: () -> Unit,
-    onToggleEmoji: () -> Unit,
-    onToggleEditing: () -> Unit,
+    onPauseSmartPaste: () -> Unit,
+    onResumeSmartPaste: () -> Unit,
+    onStopSmartPaste: () -> Unit,
+    onOpenEmoji: () -> Unit,
+    onOpenEditing: () -> Unit,
     onVoiceInput: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
+            .height(44.dp)
             .background(palette.toolbarSurface)
+            .padding(horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        // Row 1: Action Toolbar + Hero Smart Paste Button
-        Row(
+        // Left: Smart Paste minimal icon button
+        IconButton(
+            onClick = onOpenSmartPaste,
             modifier = Modifier
-                .fillMaxWidth()
-                .height(42.dp)
-                .padding(horizontal = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+                .size(36.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(if (smartPasteState.isActive) palette.accentSoft else Color.Transparent)
+                .testTag("toolbar_smart_paste_button")
         ) {
-            // Hero Smart Paste / Clipboard Trigger
-            Surface(
-                color = if (activePanel == KeyboardPanel.SMART_PASTE || smartPasteActive) {
-                    palette.actionKeySurface
-                } else {
-                    palette.accentSoft
-                },
-                shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.65f)),
-                modifier = Modifier
-                    .height(32.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable(onClick = onOpenSmartPaste)
-                    .testTag("toolbar_smart_paste_button")
-            ) {
+            Icon(
+                imageVector = Icons.Default.ContentPasteGo,
+                contentDescription = "Smart Paste",
+                tint = palette.accent,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+
+        // Center: Inline Smart Paste progress | Expanded Tools | Status Pill | Live Suggestions
+        when {
+            smartPasteState.isActive -> {
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = if (smartPasteState.status == SmartPasteStatus.PAUSED) "Paused" else "Smart Pasting",
+                                color = palette.chipText,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "${smartPasteState.charsDone}/${smartPasteState.totalChars}",
+                                color = palette.accent,
+                                fontFamily = MonoCodeFamily,
+                                fontSize = 10.sp
+                            )
+                        }
+                        Spacer(Modifier.height(3.dp))
+                        LinearProgressIndicator(
+                            progress = { smartPasteState.progress },
+                            color = palette.accent,
+                            trackColor = palette.keyBorder,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            if (smartPasteState.status == SmartPasteStatus.PAUSED) {
+                                onResumeSmartPaste()
+                            } else {
+                                onPauseSmartPaste()
+                            }
+                        },
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (smartPasteState.status == SmartPasteStatus.PAUSED) {
+                                Icons.Default.PlayArrow
+                            } else {
+                                Icons.Default.Pause
+                            },
+                            contentDescription = "Pause or Resume Smart Paste",
+                            tint = palette.chipText,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = onStopSmartPaste,
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Stop,
+                            contentDescription = "Stop Smart Paste",
+                            tint = palette.accent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+
+            toolsExpanded -> {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    IconButton(
+                        onClick = onOpenEmoji,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .testTag("toolbar_emoji_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.EmojiEmotions,
+                            contentDescription = "Emoji picker",
+                            tint = palette.chipText,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = onOpenEditing,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .testTag("toolbar_editing_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Tune,
+                            contentDescription = "Cursor and text editing",
+                            tint = palette.chipText,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = onVoiceInput,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .testTag("toolbar_voice_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Mic,
+                            contentDescription = "Voice typing",
+                            tint = palette.chipText,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = onOpenSettings,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .testTag("toolbar_settings_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = "LumaTyper settings",
+                            tint = palette.chipText,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+
+            !headerStatusMessage.isNullOrBlank() -> {
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Surface(
+                        color = palette.accentSoft,
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text(
+                            text = headerStatusMessage,
+                            color = palette.accent,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+
+            isSensitiveField -> {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Default.ContentPasteGo,
-                        contentDescription = "Smart Paste & Clipboard",
-                        tint = if (activePanel == KeyboardPanel.SMART_PASTE || smartPasteActive) {
-                            palette.actionKeyContent
-                        } else {
-                            palette.accent
-                        },
-                        modifier = Modifier.size(16.dp)
+                        imageVector = Icons.Default.Shield,
+                        contentDescription = "Private field",
+                        tint = palette.accent,
+                        modifier = Modifier.size(14.dp)
                     )
                     Spacer(Modifier.width(5.dp))
                     Text(
-                        text = if (smartPasteActive) {
-                            "Pasting ${(smartPasteProgress * 100).toInt()}%"
-                        } else {
-                            "Smart Paste"
-                        },
-                        color = if (activePanel == KeyboardPanel.SMART_PASTE || smartPasteActive) {
-                            palette.actionKeyContent
-                        } else {
-                            palette.chipText
-                        },
-                        fontWeight = FontWeight.SemiBold,
+                        text = "Private mode",
+                        color = palette.chipText.copy(alpha = 0.72f),
                         fontSize = 11.sp
                     )
                 }
             }
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                if (isSensitiveField) {
-                    Icon(
-                        imageVector = Icons.Default.Shield,
-                        contentDescription = "Private password mode active",
-                        tint = palette.accent,
-                        modifier = Modifier
-                            .padding(end = 4.dp)
-                            .size(16.dp)
-                    )
-                }
-                IconButton(
-                    onClick = onToggleEmoji,
+            else -> {
+                Row(
                     modifier = Modifier
-                        .size(36.dp)
-                        .testTag("toolbar_emoji_button")
+                        .weight(1f)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.EmojiEmotions,
-                        contentDescription = "Emoji picker",
-                        tint = if (activePanel == KeyboardPanel.EMOJI) palette.accent else palette.chipText,
-                        modifier = Modifier.size(19.dp)
-                    )
-                }
-                IconButton(
-                    onClick = onToggleEditing,
-                    modifier = Modifier
-                        .size(36.dp)
-                        .testTag("toolbar_editing_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Tune,
-                        contentDescription = "Cursor and text editing",
-                        tint = if (activePanel == KeyboardPanel.TEXT_EDITING) palette.accent else palette.chipText,
-                        modifier = Modifier.size(19.dp)
-                    )
-                }
-                IconButton(
-                    onClick = onVoiceInput,
-                    modifier = Modifier
-                        .size(36.dp)
-                        .testTag("toolbar_voice_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Mic,
-                        contentDescription = "Voice typing",
-                        tint = palette.chipText,
-                        modifier = Modifier.size(19.dp)
-                    )
-                }
-                IconButton(
-                    onClick = onOpenSettings,
-                    modifier = Modifier
-                        .size(36.dp)
-                        .testTag("toolbar_settings_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Settings,
-                        contentDescription = "LumaTyper settings",
-                        tint = palette.chipText,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-        }
-
-        // Row 2: Live Suggestion & Avro Transliteration Strip (shown in Keyboard mode)
-        if (activePanel == KeyboardPanel.KEYBOARD) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(36.dp)
-                    .padding(horizontal = 6.dp, vertical = 3.dp)
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (isSensitiveField) {
-                    Text(
-                        text = "Private field — learning & suggestions paused",
-                        color = palette.chipText.copy(alpha = 0.65f),
-                        fontSize = 11.sp,
-                        modifier = Modifier.padding(horizontal = 6.dp)
-                    )
-                } else {
                     if (language == KeyboardLanguage.BANGLA_AVRO && composingDisplay.isNotEmpty()) {
                         Surface(
                             color = palette.accentSoft,
@@ -773,21 +991,16 @@ private fun KeyboardTopBar(
                                 text = composingDisplay,
                                 color = palette.accent,
                                 fontFamily = MonoCodeFamily,
-                                fontSize = 11.sp,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                                fontSize = 10.sp,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
                             )
                         }
                     }
 
                     suggestions.forEach { candidate ->
                         Surface(
-                            color = if (candidate.isPrimary) palette.accentSoft else palette.chipSurface,
+                            color = if (candidate.isPrimary) palette.accentSoft else Color.Transparent,
                             shape = RoundedCornerShape(9.dp),
-                            border = if (candidate.isPrimary) {
-                                BorderStroke(1.dp, palette.accent.copy(alpha = 0.6f))
-                            } else {
-                                BorderStroke(0.5.dp, palette.keyBorder)
-                            },
                             modifier = Modifier
                                 .clip(RoundedCornerShape(9.dp))
                                 .clickable { onSuggestionTap(candidate) }
@@ -795,16 +1008,49 @@ private fun KeyboardTopBar(
                         ) {
                             Text(
                                 text = candidate.text,
-                                color = palette.chipText,
+                                color = if (candidate.isPrimary) palette.accent else palette.chipText,
                                 fontWeight = if (candidate.isPrimary) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = if (candidate.isEmoji) 16.sp else 13.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.dp)
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                             )
                         }
                     }
                 }
+            }
+        }
+
+        // Right: Emoji shortcut + Minimal More Tools toggle
+        if (!toolsExpanded && !smartPasteState.isActive) {
+            IconButton(
+                onClick = onOpenEmoji,
+                modifier = Modifier
+                    .size(34.dp)
+                    .testTag("toolbar_emoji_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.EmojiEmotions,
+                    contentDescription = "Emoji picker",
+                    tint = palette.chipText.copy(alpha = 0.85f),
+                    modifier = Modifier.size(19.dp)
+                )
+            }
+        }
+
+        if (!smartPasteState.isActive) {
+            IconButton(
+                onClick = onToggleTools,
+                modifier = Modifier
+                    .size(34.dp)
+                    .testTag("toolbar_more_button")
+            ) {
+                Icon(
+                    imageVector = if (toolsExpanded) Icons.Default.Close else Icons.Default.MoreHoriz,
+                    contentDescription = if (toolsExpanded) "Close tools" else "More keyboard tools",
+                    tint = palette.chipText.copy(alpha = 0.85f),
+                    modifier = Modifier.size(19.dp)
+                )
             }
         }
     }
@@ -817,7 +1063,9 @@ private fun LumaKeyCap(
     subHint: String?,
     palette: KeyboardThemePalette,
     height: Dp,
-    fontSizeSp: androidx.compose.ui.unit.TextUnit,
+    fontSizeSp: TextUnit,
+    cornerRadius: Dp,
+    showBorder: Boolean,
     animate: Boolean,
     onTap: () -> Unit,
     onLongPress: (() -> Unit)?,
@@ -830,18 +1078,25 @@ private fun LumaKeyCap(
         animationSpec = spring(stiffness = Spring.StiffnessHigh),
         label = "key_scale"
     )
+    val shape = RoundedCornerShape(cornerRadius)
 
     Box(
         modifier = modifier
             .height(height)
             .scale(scale)
-            .shadow(elevation = if (pressed) 0.dp else 1.5.dp, shape = RoundedCornerShape(9.dp))
-            .clip(RoundedCornerShape(9.dp))
+            .shadow(elevation = if (pressed || !showBorder) 0.dp else 1.5.dp, shape = shape)
+            .clip(shape)
             .background(if (pressed) palette.keyPressedSurface else palette.keySurface)
-            .border(
-                width = 0.75.dp,
-                brush = Brush.verticalGradient(listOf(palette.keyHighlight, palette.keyBorder)),
-                shape = RoundedCornerShape(9.dp)
+            .then(
+                if (showBorder) {
+                    Modifier.border(
+                        width = 0.75.dp,
+                        brush = Brush.verticalGradient(listOf(palette.keyHighlight, palette.keyBorder)),
+                        shape = shape
+                    )
+                } else {
+                    Modifier
+                }
             )
             .combinedClickable(
                 interactionSource = interactionSource,
@@ -878,6 +1133,8 @@ private fun ShiftKeyCap(
     shiftState: ShiftState,
     palette: KeyboardThemePalette,
     height: Dp,
+    cornerRadius: Dp,
+    showBorder: Boolean,
     onTap: () -> Unit,
     onDoubleTap: () -> Unit,
     modifier: Modifier = Modifier
@@ -885,13 +1142,14 @@ private fun ShiftKeyCap(
     val active = shiftState != ShiftState.OFF
     val bg = if (active) palette.actionKeySurface else palette.specialKeySurface
     val fg = if (active) palette.actionKeyContent else palette.chipText
+    val shape = RoundedCornerShape(cornerRadius)
 
     Box(
         modifier = modifier
             .height(height)
-            .clip(RoundedCornerShape(9.dp))
+            .clip(shape)
             .background(bg)
-            .border(0.75.dp, palette.keyBorder, RoundedCornerShape(9.dp))
+            .then(if (showBorder) Modifier.border(0.75.dp, palette.keyBorder, shape) else Modifier)
             .combinedClickable(
                 onClick = onTap,
                 onDoubleClick = onDoubleTap
@@ -920,16 +1178,20 @@ private fun ShiftKeyCap(
 private fun RepeatableBackspaceKey(
     palette: KeyboardThemePalette,
     height: Dp,
+    cornerRadius: Dp,
+    showBorder: Boolean,
     onBackspace: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var isHolding by remember { mutableStateOf(false) }
+    val latestOnBackspace by rememberUpdatedState(onBackspace)
+    val shape = RoundedCornerShape(cornerRadius)
 
     LaunchedEffect(isHolding) {
         if (isHolding) {
             delay(380L)
             while (isHolding) {
-                onBackspace()
+                latestOnBackspace()
                 delay(55L)
             }
         }
@@ -938,13 +1200,13 @@ private fun RepeatableBackspaceKey(
     Box(
         modifier = modifier
             .height(height)
-            .clip(RoundedCornerShape(9.dp))
+            .clip(shape)
             .background(if (isHolding) palette.keyPressedSurface else palette.specialKeySurface)
-            .border(0.75.dp, palette.keyBorder, RoundedCornerShape(9.dp))
+            .then(if (showBorder) Modifier.border(0.75.dp, palette.keyBorder, shape) else Modifier)
             .pointerInput(Unit) {
                 detectTapGestures(
                     onPress = {
-                        onBackspace()
+                        latestOnBackspace()
                         isHolding = true
                         tryAwaitRelease()
                         isHolding = false
@@ -969,6 +1231,8 @@ private fun SpacebarKey(
     swipeMode: SpacebarSwipeMode,
     palette: KeyboardThemePalette,
     height: Dp,
+    cornerRadius: Dp,
+    showBorder: Boolean,
     animate: Boolean,
     onTap: () -> Unit,
     onSwipeLanguage: () -> Unit,
@@ -977,20 +1241,30 @@ private fun SpacebarKey(
 ) {
     var accumulatedDrag by remember { mutableFloatStateOf(0f) }
     var switchedInGesture by remember { mutableStateOf(false) }
+    val latestOnTap by rememberUpdatedState(onTap)
+    val latestOnSwipeLanguage by rememberUpdatedState(onSwipeLanguage)
+    val latestOnMoveCursorX by rememberUpdatedState(onMoveCursorX)
+    val shape = RoundedCornerShape(cornerRadius)
 
     Box(
         modifier = modifier
             .height(height)
-            .shadow(1.5.dp, RoundedCornerShape(9.dp))
-            .clip(RoundedCornerShape(9.dp))
+            .shadow(if (showBorder) 1.5.dp else 0.dp, shape)
+            .clip(shape)
             .background(palette.keySurface)
-            .border(
-                0.75.dp,
-                Brush.verticalGradient(listOf(palette.keyHighlight, palette.keyBorder)),
-                RoundedCornerShape(9.dp)
+            .then(
+                if (showBorder) {
+                    Modifier.border(
+                        0.75.dp,
+                        Brush.verticalGradient(listOf(palette.keyHighlight, palette.keyBorder)),
+                        shape
+                    )
+                } else {
+                    Modifier
+                }
             )
             .pointerInput(swipeMode) {
-                detectTapGestures(onTap = { onTap() })
+                detectTapGestures(onTap = { latestOnTap() })
             }
             .pointerInput(swipeMode) {
                 detectHorizontalDragGestures(
@@ -1004,16 +1278,16 @@ private fun SpacebarKey(
                         if (swipeMode == SpacebarSwipeMode.SWITCH_LANGUAGE) {
                             if (!switchedInGesture && kotlin.math.abs(accumulatedDrag) > 56f) {
                                 switchedInGesture = true
-                                onSwipeLanguage()
+                                latestOnSwipeLanguage()
                             }
                         } else {
                             val step = 28f
                             while (accumulatedDrag >= step) {
-                                onMoveCursorX(1)
+                                latestOnMoveCursorX(1)
                                 accumulatedDrag -= step
                             }
                             while (accumulatedDrag <= -step) {
-                                onMoveCursorX(-1)
+                                latestOnMoveCursorX(-1)
                                 accumulatedDrag += step
                             }
                         }
@@ -1043,7 +1317,7 @@ private fun SpacebarKey(
                     color = palette.keySubText.copy(alpha = 0.55f),
                     fontSize = 12.sp
                 )
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(6.dp))
                 Text(
                     text = lang.spacebarLabel,
                     color = palette.keySubText,
@@ -1051,7 +1325,7 @@ private fun SpacebarKey(
                     fontWeight = FontWeight.Medium,
                     fontSize = 12.sp
                 )
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(6.dp))
                 Text(
                     text = "›",
                     color = palette.keySubText.copy(alpha = 0.55f),
@@ -1067,15 +1341,18 @@ private fun SpecialLabelKey(
     label: String,
     palette: KeyboardThemePalette,
     height: Dp,
+    cornerRadius: Dp,
+    showBorder: Boolean,
     onTap: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val shape = RoundedCornerShape(cornerRadius)
     Box(
         modifier = modifier
             .height(height)
-            .clip(RoundedCornerShape(9.dp))
+            .clip(shape)
             .background(palette.specialKeySurface)
-            .border(0.75.dp, palette.keyBorder, RoundedCornerShape(9.dp))
+            .then(if (showBorder) Modifier.border(0.75.dp, palette.keyBorder, shape) else Modifier)
             .clickable(onClick = onTap),
         contentAlignment = Alignment.Center
     ) {
@@ -1095,15 +1372,18 @@ private fun SpecialIconKey(
     contentDescription: String,
     palette: KeyboardThemePalette,
     height: Dp,
+    cornerRadius: Dp,
+    showBorder: Boolean,
     onTap: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val shape = RoundedCornerShape(cornerRadius)
     Box(
         modifier = modifier
             .height(height)
-            .clip(RoundedCornerShape(9.dp))
+            .clip(shape)
             .background(palette.specialKeySurface)
-            .border(0.75.dp, palette.keyBorder, RoundedCornerShape(9.dp))
+            .then(if (showBorder) Modifier.border(0.75.dp, palette.keyBorder, shape) else Modifier)
             .clickable(onClick = onTap),
         contentAlignment = Alignment.Center
     ) {
@@ -1118,36 +1398,38 @@ private fun SpecialIconKey(
 
 @Composable
 private fun EnterActionKey(
-    label: String,
+    actionType: EnterActionType,
     palette: KeyboardThemePalette,
     height: Dp,
+    cornerRadius: Dp,
     onTap: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val shape = RoundedCornerShape(cornerRadius)
+    val icon = when (actionType) {
+        EnterActionType.RETURN -> Icons.AutoMirrored.Filled.KeyboardReturn
+        EnterActionType.DONE -> Icons.Default.Check
+        EnterActionType.SEARCH -> Icons.Default.Search
+        EnterActionType.SEND -> Icons.AutoMirrored.Filled.Send
+        EnterActionType.GO, EnterActionType.NEXT -> Icons.AutoMirrored.Filled.ArrowForward
+        EnterActionType.PREVIOUS -> Icons.AutoMirrored.Filled.KeyboardReturn
+    }
+
     Box(
         modifier = modifier
             .height(height)
-            .shadow(1.5.dp, RoundedCornerShape(9.dp))
-            .clip(RoundedCornerShape(9.dp))
+            .shadow(1.5.dp, shape)
+            .clip(shape)
             .background(palette.actionKeySurface)
             .clickable(onClick = onTap),
         contentAlignment = Alignment.Center
     ) {
-        if (label.isEmpty() || label == "↵") {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardReturn,
-                contentDescription = "Enter",
-                tint = palette.actionKeyContent,
-                modifier = Modifier.size(20.dp)
-            )
-        } else {
-            Text(
-                text = label,
-                color = palette.actionKeyContent,
-                fontWeight = FontWeight.Bold,
-                fontSize = 12.sp
-            )
-        }
+        Icon(
+            imageVector = icon,
+            contentDescription = actionType.label.ifEmpty { "Enter" },
+            tint = palette.actionKeyContent,
+            modifier = Modifier.size(21.dp)
+        )
     }
 }
 

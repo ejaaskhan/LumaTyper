@@ -33,6 +33,7 @@ enum class KeyboardLanguage(
 enum class SmartPasteProfile(
     val id: String,
     val displayName: String,
+    val shortLabel: String,
     val wpmRangeLabel: String,
     val defaultWpm: Int,
     val variationFraction: Float,
@@ -43,6 +44,7 @@ enum class SmartPasteProfile(
     FAST_HUMAN(
         id = "fast_human",
         displayName = "Fast Human",
+        shortLabel = "Fast",
         wpmRangeLabel = "55–75 WPM",
         defaultWpm = 65,
         variationFraction = 0.25f,
@@ -53,6 +55,7 @@ enum class SmartPasteProfile(
     MODERATE_HUMAN(
         id = "moderate_human",
         displayName = "Moderate Human",
+        shortLabel = "Balanced",
         wpmRangeLabel = "35–50 WPM",
         defaultWpm = 42,
         variationFraction = 0.32f,
@@ -63,6 +66,7 @@ enum class SmartPasteProfile(
     SLOW_HUMAN(
         id = "slow_human",
         displayName = "Slow Human",
+        shortLabel = "Slow",
         wpmRangeLabel = "20–30 WPM",
         defaultWpm = 25,
         variationFraction = 0.38f,
@@ -73,6 +77,7 @@ enum class SmartPasteProfile(
     INSTANT(
         id = "instant",
         displayName = "Instant",
+        shortLabel = "Instant",
         wpmRangeLabel = "Immediate",
         defaultWpm = 0,
         variationFraction = 0f,
@@ -83,6 +88,7 @@ enum class SmartPasteProfile(
     CUSTOM(
         id = "custom",
         displayName = "Custom",
+        shortLabel = "Custom",
         wpmRangeLabel = "User WPM",
         defaultWpm = 48,
         variationFraction = 0.30f,
@@ -107,6 +113,9 @@ data class SmartPasteConfig(
 ) {
     val effectiveProfile: SmartPasteProfile
         get() = if (instantPasteOverride) SmartPasteProfile.INSTANT else profile
+
+    val isInstantMode: Boolean
+        get() = effectiveProfile == SmartPasteProfile.INSTANT
 
     val effectiveWpm: Int
         get() = when (effectiveProfile) {
@@ -160,6 +169,16 @@ data class SmartPasteState(
         get() = status == SmartPasteStatus.RUNNING || status == SmartPasteStatus.PAUSED
 }
 
+/**
+ * Represents one editable clipboard session inside the Smart Paste workspace.
+ */
+data class ClipboardSession(
+    val id: Long,
+    val label: String,
+    val text: String,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
 enum class KeyboardThemeType(
     val id: String,
     val displayName: String,
@@ -170,15 +189,30 @@ enum class KeyboardThemeType(
         displayName = "Classic Art",
         subtitle = "Impressionist museum canvas & antique gold"
     ),
-    MIDNIGHT(
-        id = "midnight",
-        displayName = "Midnight",
-        subtitle = "Starry indigo gallery with brass highlights"
+    RENAISSANCE_GOLD(
+        id = "renaissance_gold",
+        displayName = "Renaissance Gold",
+        subtitle = "Warm chiaroscuro gallery oil & gilded bronze"
+    ),
+    INDIGO_WOODBLOCK(
+        id = "indigo_woodblock",
+        displayName = "Indigo Woodblock",
+        subtitle = "Ukiyo-e ink wash waves on warm washi paper"
     ),
     PARCHMENT(
         id = "parchment",
         displayName = "Parchment",
         subtitle = "Handmade cotton paper & espresso ink"
+    ),
+    MIDNIGHT(
+        id = "midnight",
+        displayName = "Midnight",
+        subtitle = "Starry indigo gallery with brass highlights"
+    ),
+    BOTANICAL_SAGE(
+        id = "botanical_sage",
+        displayName = "Botanical Sage",
+        subtitle = "Herbarium sage watercolor & muted terracotta"
     ),
     MINIMAL(
         id = "minimal",
@@ -207,6 +241,38 @@ enum class SpacebarSwipeMode(val id: String, val label: String) {
     }
 }
 
+enum class OneHandedMode(val id: String, val label: String) {
+    OFF("off", "Full Width"),
+    LEFT("left", "Left-Handed"),
+    RIGHT("right", "Right-Handed");
+
+    companion object {
+        fun fromId(id: String?): OneHandedMode =
+            entries.firstOrNull { it.id == id } ?: OFF
+    }
+}
+
+enum class HapticStrength(val id: String, val label: String, val durationMs: Long, val amplitude: Int) {
+    LIGHT("light", "Light", 8L, 65),
+    MEDIUM("medium", "Medium", 14L, 125),
+    STRONG("strong", "Strong", 22L, 200);
+
+    companion object {
+        fun fromId(id: String?): HapticStrength =
+            entries.firstOrNull { it.id == id } ?: MEDIUM
+    }
+}
+
+enum class EnterActionType(val label: String) {
+    RETURN(""),
+    DONE("Done"),
+    SEARCH("Search"),
+    SEND("Send"),
+    GO("Go"),
+    NEXT("Next"),
+    PREVIOUS("Prev")
+}
+
 data class KeyboardSettings(
     val language: KeyboardLanguage = KeyboardLanguage.ENGLISH,
     val themeType: KeyboardThemeType = KeyboardThemeType.CLASSIC_ART,
@@ -216,12 +282,19 @@ data class KeyboardSettings(
     val customTextColor: Long = 0xFFF7F2E8,
     val customBackgroundUri: String? = null,
     val customOverlayOpacity: Float = 0.42f,
-    val keyboardHeightScale: Float = 1.0f, // 0.85f..1.20f
-    val keyFontSizeScale: Float = 1.0f, // 0.85f..1.20f
+    val keyboardHeightScale: Float = 1.0f, // 0.75f..1.35f
+    val keyFontSizeScale: Float = 1.0f, // 0.85f..1.25f
+    val keyCornerRadiusDp: Float = 9f, // 4f..16f
+    val showKeyBorders: Boolean = true,
+    val showSubKeyHints: Boolean = true,
+    val oneHandedMode: OneHandedMode = OneHandedMode.OFF,
+    val bottomPaddingDp: Float = 4f, // 0f..24f
+    val longPressShortcutsEnabled: Boolean = true, // Long-press X/C/V -> Cut/Copy/Paste
     val showNumberRow: Boolean = true,
     val animationsEnabled: Boolean = true,
     val soundEnabled: Boolean = false,
     val hapticEnabled: Boolean = true,
+    val hapticStrength: HapticStrength = HapticStrength.MEDIUM,
     val autoCapitalization: Boolean = true,
     val intelligentPunctuation: Boolean = true,
     val autocorrectEnabled: Boolean = true,

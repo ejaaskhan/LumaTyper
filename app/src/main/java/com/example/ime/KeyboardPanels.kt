@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
@@ -26,6 +27,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.ContentPaste
@@ -82,140 +84,228 @@ fun EmojiPickerPanel(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .height(256.dp)
+            .height(282.dp)
             .padding(horizontal = 8.dp, vertical = 6.dp)
             .testTag("emoji_picker_panel")
     ) {
-        // Search & Back Row
+        // Sleek Search Pill Bar
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(36.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(palette.chipSurface)
+                .border(1.dp, palette.keyBorder, RoundedCornerShape(18.dp))
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(
-                onClick = onClose,
-                modifier = Modifier.size(38.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back to keyboard",
-                    tint = palette.chipText
+            Icon(
+                imageVector = Icons.Default.Search,
+                contentDescription = "Search emojis",
+                tint = palette.accent,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(Modifier.width(8.dp))
+            Box(modifier = Modifier.weight(1f)) {
+                if (searchQuery.isEmpty()) {
+                    Text(
+                        text = "Search 300+ emojis (love, সকাল, fire, flag)…",
+                        color = palette.chipText.copy(alpha = 0.55f),
+                        fontSize = 12.sp
+                    )
+                }
+                BasicTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    singleLine = true,
+                    textStyle = TextStyle(
+                        color = palette.chipText,
+                        fontFamily = BodySansFamily,
+                        fontSize = 12.sp
+                    ),
+                    cursorBrush = SolidColor(palette.accent),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("emoji_search_input")
                 )
+            }
+            if (searchQuery.isNotEmpty()) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = "Clear search",
+                    tint = palette.chipText.copy(alpha = 0.65f),
+                    modifier = Modifier
+                        .size(16.dp)
+                        .clickable { searchQuery = "" }
+                )
+            }
+        }
+
+        // Quick-access Frequent Strip when browsing other categories
+        if (searchQuery.isBlank() && selectedCategory != EmojiCategory.RECENT && recentEmojis.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Frequent",
+                    color = palette.chipText.copy(alpha = 0.6f),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(end = 4.dp)
+                )
+                recentEmojis.take(8).forEach { emoji ->
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(palette.chipSurface.copy(alpha = 0.65f))
+                            .clickable { onEmojiSelected(emoji) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(text = emoji, fontSize = 19.sp)
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(6.dp))
+
+        // Section Title
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = if (searchQuery.isNotBlank()) "Search Results (${displayedEmojis.size})" else selectedCategory.label,
+                color = palette.chipText.copy(alpha = 0.72f),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+
+        // Spacious Crisp Emoji Grid
+        if (displayedEmojis.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "No matching emojis found",
+                    color = palette.chipText.copy(alpha = 0.6f),
+                    fontSize = 12.sp
+                )
+            }
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 46.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                items(displayedEmojis) { emoji ->
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(palette.chipSurface.copy(alpha = 0.35f))
+                            .clickable { onEmojiSelected(emoji) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(text = emoji, fontSize = 25.sp)
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(6.dp))
+
+        // Bottom Smart Category Rail + ABC Return + Backspace
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(38.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Surface(
+                color = palette.specialKeySurface,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .height(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(onClick = onClose)
+                    .testTag("emoji_back_abc_button")
+            ) {
+                Box(
+                    modifier = Modifier.padding(horizontal = 10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "ABC",
+                        color = palette.chipText,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
 
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .height(36.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(palette.chipSurface)
-                    .border(1.dp, palette.keyBorder, RoundedCornerShape(10.dp))
-                    .padding(horizontal = 10.dp),
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = Icons.Default.Search,
-                    contentDescription = "Search emojis",
-                    tint = palette.chipText.copy(alpha = 0.6f),
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(Modifier.width(6.dp))
-                Box(modifier = Modifier.weight(1f)) {
-                    if (searchQuery.isEmpty()) {
-                        Text(
-                            text = "Search emoji (love, সকাল, fire)…",
-                            color = palette.chipText.copy(alpha = 0.55f),
-                            fontSize = 12.sp
-                        )
-                    }
-                    BasicTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        singleLine = true,
-                        textStyle = TextStyle(
-                            color = palette.chipText,
-                            fontFamily = BodySansFamily,
-                            fontSize = 12.sp
-                        ),
-                        cursorBrush = SolidColor(palette.accent),
+                EmojiCategory.entries.forEach { category ->
+                    val active = searchQuery.isBlank() && selectedCategory == category
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("emoji_search_input")
-                    )
-                }
-            }
-
-            IconButton(
-                onClick = onBackspace,
-                modifier = Modifier.size(38.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.Backspace,
-                    contentDescription = "Delete",
-                    tint = palette.chipText
-                )
-            }
-        }
-
-        Spacer(Modifier.height(6.dp))
-
-        // Category Strip
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            EmojiCategory.entries.forEach { category ->
-                val active = searchQuery.isBlank() && selectedCategory == category
-                Surface(
-                    color = if (active) palette.accentSoft else palette.chipSurface.copy(alpha = 0.65f),
-                    shape = RoundedCornerShape(10.dp),
-                    border = if (active) BorderStroke(1.dp, palette.accent) else null,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable {
-                            searchQuery = ""
-                            selectedCategory = category
-                        }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(if (active) palette.accentSoft else palette.chipSurface.copy(alpha = 0.3f))
+                            .border(
+                                width = if (active) 1.2.dp else 0.dp,
+                                color = if (active) palette.accent else palette.keyBorder.copy(alpha = 0f),
+                                shape = CircleShape
+                            )
+                            .clickable {
+                                searchQuery = ""
+                                selectedCategory = category
+                            },
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text(text = category.icon, fontSize = 14.sp)
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            text = category.label,
-                            color = palette.chipText,
-                            fontSize = 11.sp,
-                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
-                        )
+                        Text(text = category.icon, fontSize = 16.sp)
                     }
                 }
             }
-        }
 
-        Spacer(Modifier.height(6.dp))
-
-        // Emoji Grid
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 44.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            items(displayedEmojis) { emoji ->
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable { onEmojiSelected(emoji) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(text = emoji, fontSize = 24.sp)
+            Surface(
+                color = palette.specialKeySurface,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(onClick = onBackspace)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.Backspace,
+                        contentDescription = "Delete",
+                        tint = palette.chipText,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
         }
@@ -245,7 +335,7 @@ fun TextEditingPanel(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onClose, modifier = Modifier.size(38.dp)) {
+            IconButton(onClick = onClose, modifier = Modifier.size(36.dp)) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = "Back to keyboard",

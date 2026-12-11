@@ -34,29 +34,39 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.example.LumaTyperApplication
 import com.example.MainActivity
+import com.example.core.model.ClipboardSession
+import com.example.core.model.EnterActionType
 import com.example.core.model.KeyboardLanguage
 import com.example.core.model.KeyboardPage
 import com.example.core.model.KeyboardPanel
 import com.example.core.model.KeyboardSettings
 import com.example.core.model.ShiftState
 import com.example.core.model.SmartPasteProfile
+import com.example.core.model.SmartPasteStatus
 import com.example.core.model.SuggestionCandidate
 import com.example.data.db.ClipboardHistoryEntity
+import com.example.engine.smartpaste.GraphemeSegmenter
 import com.example.engine.smartpaste.SmartPasteEngine
 import com.example.engine.smartpaste.TextCommitTarget
 import com.example.ui.theme.LumaTyperTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 /**
- * Genuine native Android InputMethodService for LumaTyper.
+ * Native Android InputMethodService for LumaTyper.
  *
- * Hosts Jetpack Compose UI properly by implementing [LifecycleOwner], [ViewModelStoreOwner],
- * and [SavedStateRegistryOwner] and wiring them onto both the IME Window DecorView and ComposeView.
+ * Key guarantees:
+ * - Cursor/selection sync via [onUpdateSelection] so tapping or editing mid-sentence never jumps
+ *   to stale composing spans and Cut/Copy always operate on the exact active selection.
+ * - Intelligent Enter/Done action resolution matching single-line, multiline, search, send, go, next, and done fields.
+ * - Multi-session Smart Paste that auto-closes cleanly upon completion (no redundant Done button).
+ * - Long-press X/C/V shortcuts for Cut, Copy, and Smart/Instant Paste.
  */
 class LumaTyperImeService :
     InputMethodService(),
@@ -78,26 +88,41 @@ class LumaTyperImeService :
     private lateinit var app: LumaTyperApplication
     private lateinit var smartPasteEngine: SmartPasteEngine
 
-    // Live keyboard reactive state
+    // Reactive settings & Room state
     private val settingsState = MutableStateFlow(KeyboardSettings())
     private val clipboardHistoryState = MutableStateFlow<List<ClipboardHistoryEntity>>(emptyList())
     private val recentEmojisState = MutableStateFlow<List<String>>(emptyList())
     private val englishPersonalWords = MutableStateFlow<List<String>>(emptyList())
     private val banglaPersonalWords = MutableStateFlow<List<String>>(emptyList())
 
+    // Live IME UI state
     private val shiftState = mutableStateOf(ShiftState.OFF)
     private val pageState = mutableStateOf(KeyboardPage.LETTERS)
     private val panelState = mutableStateOf(KeyboardPanel.KEYBOARD)
     private val composingBuffer = mutableStateOf("")
     private val previousWord = mutableStateOf("")
     private val suggestionsState = mutableStateOf<List<SuggestionCandidate>>(emptyList())
+    private val headerStatusMessage = mutableStateOf<String?>(null)
     private val isSensitiveField = mutableStateOf(false)
-    private val enterActionLabel = mutableStateOf("↵")
-    private val smartPasteDraft = mutableStateOf("")
+    private val enterActionType = mutableStateOf(EnterActionType.RETURN)
+
+    // Multi-session Smart Paste state
+    private var nextSessionCounter = 1L
+    private val clipboardSessions = mutableStateOf(
+        listOf(ClipboardSession(id = 1L, label = "Clip 1", text = ""))
+    )
+    private val activeSessionId = mutableStateOf(1L)
     private val smartPasteEtaMs = mutableStateOf(0L)
 
+    private var statusClearJob: Job? = null
     private var lastSpaceTapTimestamp = 0L
     private var currentImeAction = EditorInfo.IME_ACTION_NONE
+    private var currentActionId = 0
+    private var isMultiLineField = false
+    private var hasNoEnterActionFlag = false
+
+    private val activeDraftText: String
+        get() = clipboardSessions.value.firstOrNull { it.id == activeSessionId.value }?.text.orEmpty()
 
     override fun onCreate() {
         super.onCreate()
@@ -134,6 +159,22 @@ class LumaTyperImeService :
                 .observeWordsForLanguage(KeyboardLanguage.BANGLA_AVRO.code)
                 .collect { banglaPersonalWords.value = it }
         }
+
+        // Auto-return to keyboard cleanly once Smart Paste finishes — no redundant "Done" button!
+        serviceScope.launch {
+            smartPasteEngine.state.collect { state ->
+                if (state.status == SmartPasteStatus.COMPLETED) {
+                    if (panelState.value == KeyboardPanel.SMART_PASTE) {
+                        panelState.value = KeyboardPanel.KEYBOARD
+                    }
+                    showTransientStatus("Pasted ✓")
+                    smartPasteEngine.reset()
+                } else if (state.status == SmartPasteStatus.STOPPED) {
+                    showTransientStatus("Stopped")
+                    smartPasteEngine.reset()
+                }
+            }
+        }
     }
 
     override fun onCreateInputView(): View {
@@ -159,9 +200,12 @@ class LumaTyperImeService :
                         panel = panelState.value,
                         composingDisplay = composingBuffer.value,
                         suggestions = suggestionsState.value,
+                        headerStatusMessage = headerStatusMessage.value,
                         isSensitiveField = isSensitiveField.value,
-                        enterActionLabel = enterActionLabel.value,
-                        smartPasteDraft = smartPasteDraft.value,
+                        enterActionType = enterActionType.value,
+                        clipboardSessions = clipboardSessions.value,
+                        activeSessionId = activeSessionId.value,
+                        smartPasteDraft = activeDraftText,
                         smartPasteState = pasteState,
                         smartPasteEtaMs = smartPasteEtaMs.value,
                         clipboardHistory = history,
@@ -169,6 +213,9 @@ class LumaTyperImeService :
                         reducedMotion = isReducedMotionEnabled(),
                         onCharacterKey = { key -> handleCharacterKey(key) },
                         onLongPressCharacter = { alt -> handleLongPressKey(alt) },
+                        onShortcutCut = { handleCut() },
+                        onShortcutCopy = { handleCopy() },
+                        onShortcutPaste = { handleShortcutPaste() },
                         onBackspace = { handleBackspace() },
                         onShiftTap = { handleShiftTap() },
                         onShiftDoubleTap = { handleShiftDoubleTap() },
@@ -182,18 +229,21 @@ class LumaTyperImeService :
                         },
                         onPanelChange = { newPanel ->
                             triggerFeedback()
-                            if (newPanel != KeyboardPanel.SMART_PASTE && smartPasteEngine.state.value.isActive) {
-                                // Keep running if user minimizes, or switch panel smoothly
-                            }
                             panelState.value = newPanel
                         },
                         onSuggestionTap = { candidate -> handleSuggestionTap(candidate) },
                         onOpenSmartPaste = { openSmartPastePanel() },
-                        onSmartPasteDraftChange = { newDraft ->
-                            smartPasteDraft.value = newDraft
+                        onSelectSession = { id ->
+                            activeSessionId.value = id
                             recomputeSmartPasteEta()
                         },
-                        onRefreshClipboard = { refreshClipboardIntoDraft() },
+                        onCreateSessionFromClipboard = { createNewClipboardSession() },
+                        onCloseSession = { id -> closeClipboardSession(id) },
+                        onSmartPasteDraftChange = { newDraft ->
+                            updateActiveSessionText(newDraft)
+                            recomputeSmartPasteEta()
+                        },
+                        onRefreshClipboard = { refreshClipboardIntoActiveOrNewSession(createNewIfDifferent = false) },
                         onSmartPasteProfileChange = { profile ->
                             val updated = settingsState.value.smartPasteConfig.copy(
                                 profile = profile,
@@ -203,14 +253,14 @@ class LumaTyperImeService :
                                 app.settingsRepository.updateSmartPasteConfig(updated)
                             }
                         },
-                        onStartSmartPaste = { startSmartPaste(forceInstant = false) },
-                        onInstantPaste = { startSmartPaste(forceInstant = true) },
+                        onStartSmartPaste = { startSmartPasteFromDraft(forceInstant = false) },
+                        onInstantPaste = { startSmartPasteFromDraft(forceInstant = true) },
                         onPauseSmartPaste = { smartPasteEngine.pause() },
                         onResumeSmartPaste = { smartPasteEngine.resume() },
                         onStopSmartPaste = { smartPasteEngine.stop() },
-                        onRestartSmartPaste = { startSmartPaste(forceInstant = false) },
+                        onRestartSmartPaste = { startSmartPasteFromDraft(forceInstant = false) },
                         onSelectHistoryItem = { item ->
-                            smartPasteDraft.value = item.content
+                            updateActiveSessionText(item.content)
                             recomputeSmartPasteEta()
                         },
                         onTogglePinHistory = { item ->
@@ -220,29 +270,10 @@ class LumaTyperImeService :
                             serviceScope.launch { app.clipboardRepository.deleteEntry(id) }
                         },
                         onEmojiSelected = { emoji -> handleEmojiInsert(emoji) },
-                        onSelectAll = {
-                            triggerFeedback()
-                            currentInputConnection?.performContextMenuAction(android.R.id.selectAll)
-                        },
-                        onCut = {
-                            if (!isSensitiveField.value) {
-                                triggerFeedback()
-                                currentInputConnection?.performContextMenuAction(android.R.id.cut)
-                            }
-                        },
-                        onCopy = {
-                            if (!isSensitiveField.value) {
-                                triggerFeedback()
-                                currentInputConnection?.performContextMenuAction(android.R.id.copy)
-                            }
-                        },
-                        onPaste = {
-                            if (!isSensitiveField.value) {
-                                triggerFeedback()
-                                commitPendingComposing()
-                                currentInputConnection?.performContextMenuAction(android.R.id.paste)
-                            }
-                        },
+                        onSelectAll = { handleSelectAll() },
+                        onCut = { handleCut() },
+                        onCopy = { handleCopy() },
+                        onPaste = { handleShortcutPaste() },
                         onVoiceInput = { triggerVoiceInput() },
                         onOpenSettings = { openDashboardApp() }
                     )
@@ -261,6 +292,7 @@ class LumaTyperImeService :
     override fun onWindowHidden() {
         super.onWindowHidden()
         smartPasteEngine.stop()
+        clearComposingSafely()
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
     }
@@ -269,7 +301,6 @@ class LumaTyperImeService :
         super.onStartInputView(info, restarting)
         attachViewTreeOwnersToWindow()
 
-        // Cancel any previous Smart Paste safely when switching fields
         if (!restarting) {
             smartPasteEngine.stop()
         }
@@ -278,15 +309,63 @@ class LumaTyperImeService :
         pageState.value = KeyboardPage.LETTERS
         panelState.value = KeyboardPanel.KEYBOARD
         isSensitiveField.value = detectSensitiveField(info)
-        currentImeAction = (info?.imeOptions ?: 0) and EditorInfo.IME_MASK_ACTION
-        enterActionLabel.value = resolveEnterLabel(currentImeAction)
 
-        if (isSensitiveField.value) {
-            smartPasteDraft.value = ""
-        }
+        val imeOptions = info?.imeOptions ?: 0
+        val inputType = info?.inputType ?: 0
+        currentImeAction = imeOptions and EditorInfo.IME_MASK_ACTION
+        currentActionId = info?.actionId ?: 0
+        isMultiLineField = (inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0
+        hasNoEnterActionFlag = (imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0
+        enterActionType.value = resolveEnterAction(info)
 
+        syncContextFromCursor()
         updateAutoCapitalization()
         refreshSuggestions()
+    }
+
+    /**
+     * CRITICAL FIX for mid-sentence editing and text selection/cut reliability:
+     * Whenever the user taps another position in the text field, drags the cursor, or highlights a
+     * selection range outside our active composing span, immediately drop our stale composing buffer
+     * and finish composing text so subsequent typing, backspace, or Cut/Copy act strictly at the
+     * user's real cursor/selection!
+     */
+    override fun onUpdateSelection(
+        oldSelStart: Int,
+        oldSelEnd: Int,
+        newSelStart: Int,
+        newSelEnd: Int,
+        candidatesStart: Int,
+        candidatesEnd: Int
+    ) {
+        super.onUpdateSelection(
+            oldSelStart,
+            oldSelEnd,
+            newSelStart,
+            newSelEnd,
+            candidatesStart,
+            candidatesEnd
+        )
+
+        val hasSelectionRange = newSelStart != newSelEnd
+        val cursorLeftComposing = composingBuffer.value.isNotEmpty() && (
+            hasSelectionRange ||
+                candidatesStart == -1 ||
+                candidatesEnd == -1 ||
+                newSelStart != candidatesEnd ||
+                newSelEnd != candidatesEnd
+            )
+
+        if (cursorLeftComposing) {
+            composingBuffer.value = ""
+            currentInputConnection?.finishComposingText()
+        }
+
+        if (composingBuffer.value.isEmpty()) {
+            syncContextFromCursor()
+            updateAutoCapitalization()
+            refreshSuggestions()
+        }
     }
 
     override fun onFinishInput() {
@@ -316,21 +395,33 @@ class LumaTyperImeService :
         decorView.setViewTreeSavedStateRegistryOwner(this)
     }
 
-    // --- Typing Engine ---
+    // --- Core Typing Engine (Cursor-Safe!) ---
 
     private fun handleCharacterKey(charText: String) {
         val ic = currentInputConnection ?: return
         triggerFeedback()
         val settings = settingsState.value
 
+        // If user highlighted a text range and starts typing, clear stale composing so typing replaces the selection cleanly!
+        val hasSelection = !ic.getSelectedText(0).isNullOrEmpty()
+        if (hasSelection) {
+            composingBuffer.value = ""
+            ic.finishComposingText()
+        }
+
         if (pageState.value != KeyboardPage.LETTERS) {
             commitPendingComposing()
             ic.commitText(charText, 1)
+            syncContextFromCursor()
             refreshSuggestions()
             return
         }
 
         val isWordLetter = charText.length == 1 && (charText[0].isLetter() || charText[0] == '\'')
+
+        // Check if user is inserting characters strictly inside an existing word (letter immediately to the right)
+        val charAfterCursor = ic.getTextAfterCursor(1, 0)?.firstOrNull()
+        val editingInsideWord = charAfterCursor != null && charAfterCursor.isLetterOrDigit()
 
         if (settings.language == KeyboardLanguage.BANGLA_AVRO && isWordLetter) {
             composingBuffer.value += charText
@@ -343,7 +434,11 @@ class LumaTyperImeService :
             return
         }
 
-        if (settings.language == KeyboardLanguage.ENGLISH && isWordLetter && !isSensitiveField.value) {
+        if (settings.language == KeyboardLanguage.ENGLISH &&
+            isWordLetter &&
+            !isSensitiveField.value &&
+            !editingInsideWord
+        ) {
             composingBuffer.value += charText
             ic.setComposingText(composingBuffer.value, 1)
             if (shiftState.value == ShiftState.SINGLE) {
@@ -353,12 +448,13 @@ class LumaTyperImeService :
             return
         }
 
-        // Punctuation / digit / sensitive field direct commit
+        // Direct cursor-exact commit for punctuation, digits, sensitive fields, or mid-word edits
         commitPendingComposing()
         ic.commitText(charText, 1)
         if (shiftState.value == ShiftState.SINGLE) {
             shiftState.value = ShiftState.OFF
         }
+        syncContextFromCursor()
         updateAutoCapitalization()
         refreshSuggestions()
     }
@@ -368,7 +464,6 @@ class LumaTyperImeService :
         triggerFeedback()
         val settings = settingsState.value
 
-        // In Bangla Avro, Roman Avro sequences like "T", "Th", "rri", "sh", "ng" append to Avro buffer
         val isRomanAvroSequence = settings.language == KeyboardLanguage.BANGLA_AVRO &&
             altText.all { it.isLetter() || it == '`' || it == '^' || it == ':' }
 
@@ -400,6 +495,7 @@ class LumaTyperImeService :
                 val punct = if (settings.language == KeyboardLanguage.BANGLA_AVRO) "। " else ". "
                 ic.commitText(punct, 1)
                 lastSpaceTapTimestamp = 0L
+                syncContextFromCursor()
                 updateAutoCapitalization()
                 refreshSuggestions()
                 return
@@ -409,6 +505,7 @@ class LumaTyperImeService :
         commitPendingComposing()
         ic.commitText(" ", 1)
         lastSpaceTapTimestamp = now
+        syncContextFromCursor()
         updateAutoCapitalization()
         refreshSuggestions()
     }
@@ -417,6 +514,18 @@ class LumaTyperImeService :
         val ic = currentInputConnection ?: return
         triggerFeedback()
         val settings = settingsState.value
+
+        // If text is highlighted, always delete the exact highlighted selection first!
+        val selected = ic.getSelectedText(0)
+        if (!selected.isNullOrEmpty()) {
+            composingBuffer.value = ""
+            ic.finishComposingText()
+            ic.commitText("", 1)
+            syncContextFromCursor()
+            updateAutoCapitalization()
+            refreshSuggestions()
+            return
+        }
 
         if (composingBuffer.value.isNotEmpty()) {
             val next = composingBuffer.value.dropLast(1)
@@ -435,40 +544,67 @@ class LumaTyperImeService :
             return
         }
 
-        // Delete selection or previous grapheme/codepoint cleanly
-        val selected = ic.getSelectedText(0)
-        if (!selected.isNullOrEmpty()) {
-            ic.commitText("", 1)
-        } else {
-            val before = ic.getTextBeforeCursor(8, 0)?.toString()
-            if (!before.isNullOrEmpty()) {
-                val lastCodePoint = Character.codePointBefore(before, before.length)
-                ic.deleteSurroundingText(Character.charCount(lastCodePoint), 0)
+        // Grapheme-aware deletion for emojis, codepoint-exact deletion for text/Bangla kars
+        val before = ic.getTextBeforeCursor(16, 0)?.toString()
+        if (!before.isNullOrEmpty()) {
+            val lastCluster = GraphemeSegmenter.segment(before).lastOrNull()
+            val deleteCount = if (lastCluster != null && isEmojiCluster(lastCluster)) {
+                lastCluster.length
             } else {
-                ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL))
-                ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL))
+                val lastCodePoint = Character.codePointBefore(before, before.length)
+                Character.charCount(lastCodePoint)
             }
+            ic.deleteSurroundingText(deleteCount, 0)
+        } else {
+            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL))
+            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL))
         }
+        syncContextFromCursor()
         updateAutoCapitalization()
         refreshSuggestions()
     }
 
+    /**
+     * Intelligent Enter / Done / Search / Send / Go / Next handler adapted to the active EditorInfo.
+     */
     private fun handleEnterTap() {
         val ic = currentInputConnection ?: return
         triggerFeedback()
         commitPendingComposing()
 
-        val handledAction = when (currentImeAction) {
-            EditorInfo.IME_ACTION_SEARCH,
-            EditorInfo.IME_ACTION_GO,
-            EditorInfo.IME_ACTION_SEND,
-            EditorInfo.IME_ACTION_NEXT,
-            EditorInfo.IME_ACTION_DONE -> ic.performEditorAction(currentImeAction)
-            else -> false
+        when (enterActionType.value) {
+            EnterActionType.RETURN -> {
+                if (isMultiLineField || hasNoEnterActionFlag) {
+                    ic.commitText("\n", 1)
+                } else {
+                    sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
+                }
+            }
+
+            EnterActionType.DONE -> {
+                val performed = if (currentActionId != 0) {
+                    ic.performEditorAction(currentActionId)
+                } else {
+                    ic.performEditorAction(EditorInfo.IME_ACTION_DONE)
+                }
+                if (!performed) {
+                    requestHideSelf(0)
+                }
+            }
+
+            EnterActionType.SEARCH,
+            EnterActionType.SEND,
+            EnterActionType.GO,
+            EnterActionType.NEXT,
+            EnterActionType.PREVIOUS -> {
+                val targetAction = if (currentActionId != 0) currentActionId else currentImeAction
+                val performed = ic.performEditorAction(targetAction)
+                if (!performed) {
+                    sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
+                }
+            }
         }
-        if (!handledAction) {
-            ic.commitText("\n", 1)
-        }
+        syncContextFromCursor()
         updateAutoCapitalization()
         refreshSuggestions()
     }
@@ -481,11 +617,18 @@ class LumaTyperImeService :
             commitPendingComposing()
             ic.commitText(candidate.text, 1)
             serviceScope.launch { app.recordRecentEmoji(candidate.text) }
-        } else {
+        } else if (composingBuffer.value.isNotEmpty()) {
             ic.commitText(candidate.text + " ", 1)
             previousWord.value = candidate.text
             learnWordIfAllowed(candidate.text)
             composingBuffer.value = ""
+        } else {
+            // Next-word prediction: insert leading space only if cursor is right after a non-space char
+            val charBefore = ic.getTextBeforeCursor(1, 0)?.firstOrNull()
+            val prefix = if (charBefore != null && !charBefore.isWhitespace()) " " else ""
+            ic.commitText("$prefix${candidate.text} ", 1)
+            previousWord.value = candidate.text
+            learnWordIfAllowed(candidate.text)
         }
         updateAutoCapitalization()
         refreshSuggestions()
@@ -501,13 +644,21 @@ class LumaTyperImeService :
             KeyboardLanguage.BANGLA_AVRO -> app.avroEngine.transliterateWord(raw).primary
             KeyboardLanguage.ENGLISH -> app.suggestionEngine.autoCorrectEnglishWord(
                 word = raw,
-                autocorrectEnabled = settings.autocorrectEnabled && !isSensitiveField.value
+                autocorrectEnabled = settings.autocorrectEnabled && !isSensitiveField.value,
+                personalWords = englishPersonalWords.value
             )
         }
         ic.commitText(finalWord, 1)
         previousWord.value = finalWord
         learnWordIfAllowed(finalWord)
         composingBuffer.value = ""
+    }
+
+    private fun clearComposingSafely() {
+        if (composingBuffer.value.isNotEmpty()) {
+            composingBuffer.value = ""
+            currentInputConnection?.finishComposingText()
+        }
     }
 
     private fun handleShiftTap() {
@@ -543,7 +694,8 @@ class LumaTyperImeService :
     private fun moveCursor(dx: Int, dy: Int) {
         val ic = currentInputConnection ?: return
         triggerFeedback()
-        commitPendingComposing()
+        // Finish composing without mutating unrelated text before moving cursor!
+        clearComposingSafely()
         val keyCode = when {
             dx < 0 -> KeyEvent.KEYCODE_DPAD_LEFT
             dx > 0 -> KeyEvent.KEYCODE_DPAD_RIGHT
@@ -555,7 +707,113 @@ class LumaTyperImeService :
         ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
     }
 
-    // --- Smart Paste & Clipboard ---
+    // --- Reliable Cut, Copy, Select All, and Long-Press X/C/V Shortcuts ---
+
+    private fun handleSelectAll() {
+        val ic = currentInputConnection ?: return
+        triggerFeedback()
+        clearComposingSafely()
+        ic.performContextMenuAction(android.R.id.selectAll)
+        showTransientStatus("Selected all")
+    }
+
+    private fun handleCut() {
+        if (isSensitiveField.value) {
+            showTransientStatus("Disabled in private field")
+            return
+        }
+        val ic = currentInputConnection ?: return
+        triggerFeedback()
+
+        // Never overwrite selection with stale composing text!
+        composingBuffer.value = ""
+        ic.finishComposingText()
+
+        val selected = ic.getSelectedText(0)?.toString()
+        if (selected.isNullOrEmpty()) {
+            showTransientStatus("Select text to cut")
+            return
+        }
+
+        // Write to clipboard and cut exact highlighted selection reliably across all apps
+        val handled = ic.performContextMenuAction(android.R.id.cut)
+        if (!handled) {
+            app.clipboardRepository.writeSystemClipboard(selected, "LumaTyper Cut")
+            ic.commitText("", 1)
+        }
+        // Also capture into local sessions if clipboard history is enabled
+        recordClipToHistory(selected, isSensitiveClip = false)
+        showTransientStatus("Cut ✂")
+    }
+
+    private fun handleCopy() {
+        if (isSensitiveField.value) {
+            showTransientStatus("Disabled in private field")
+            return
+        }
+        val ic = currentInputConnection ?: return
+        triggerFeedback()
+
+        composingBuffer.value = ""
+        ic.finishComposingText()
+
+        val selected = ic.getSelectedText(0)?.toString()
+        if (selected.isNullOrEmpty()) {
+            showTransientStatus("Select text to copy")
+            return
+        }
+
+        val handled = ic.performContextMenuAction(android.R.id.copy)
+        if (!handled) {
+            app.clipboardRepository.writeSystemClipboard(selected, "LumaTyper Copy")
+        }
+        recordClipToHistory(selected, isSensitiveClip = false)
+        showTransientStatus("Copied ⧉")
+    }
+
+    /**
+     * Long-press V or Paste shortcut:
+     * - If Settings has Instant mode selected -> pastes immediately.
+     * - If Settings has Smart mode (Fast/Moderate/Slow/Custom) selected -> runs Smart Paste!
+     */
+    private fun handleShortcutPaste() {
+        if (isSensitiveField.value) {
+            showTransientStatus("Disabled in private field")
+            return
+        }
+        val ic = currentInputConnection ?: return
+        triggerFeedback()
+
+        val clip = app.clipboardRepository.readSystemClipboardNow()
+        val text = clip.text
+        if (text.isNullOrEmpty()) {
+            showTransientStatus("Clipboard empty")
+            return
+        }
+
+        recordClipToHistory(text, isSensitiveClip = clip.isSensitive)
+
+        // If text is selected, replace selection cleanly; otherwise commit pending composing first
+        if (!ic.getSelectedText(0).isNullOrEmpty()) {
+            composingBuffer.value = ""
+            ic.finishComposingText()
+        } else {
+            commitPendingComposing()
+        }
+
+        val config = settingsState.value.smartPasteConfig
+        if (config.effectiveProfile == SmartPasteProfile.INSTANT) {
+            ic.commitText(text, 1)
+            showTransientStatus("Pasted ✓")
+            syncContextFromCursor()
+            refreshSuggestions()
+        } else {
+            // Smart mode: stream directly with live inline progress in the minimal header!
+            startSmartPasteWithText(text = text, forceInstant = false)
+        }
+    }
+
+    // --- Multi-Session Smart Paste ---
 
     private fun openSmartPastePanel() {
         triggerFeedback()
@@ -566,36 +824,88 @@ class LumaTyperImeService :
         }
         panelState.value = KeyboardPanel.SMART_PASTE
         if (!isSensitiveField.value && !smartPasteEngine.state.value.isActive) {
-            refreshClipboardIntoDraft()
+            refreshClipboardIntoActiveOrNewSession(createNewIfDifferent = true)
         }
     }
 
-    private fun refreshClipboardIntoDraft() {
+    private fun refreshClipboardIntoActiveOrNewSession(createNewIfDifferent: Boolean) {
         if (isSensitiveField.value) return
         val clip = app.clipboardRepository.readSystemClipboardNow()
-        val text = clip.text
-        if (!text.isNullOrEmpty()) {
-            smartPasteDraft.value = text
+        val text = clip.text ?: return
+
+        recordClipToHistory(text, isSensitiveClip = clip.isSensitive)
+
+        val currentSessions = clipboardSessions.value
+        val existingMatch = currentSessions.firstOrNull { it.text == text }
+        if (existingMatch != null) {
+            activeSessionId.value = existingMatch.id
             recomputeSmartPasteEta()
-            val settings = settingsState.value
-            serviceScope.launch {
-                app.clipboardRepository.recordToHistoryIfAllowed(
-                    text = text,
-                    historyEnabled = settings.clipboardHistoryEnabled,
-                    historyLimit = settings.clipboardHistoryLimit,
-                    isSensitiveClip = clip.isSensitive,
-                    isSensitiveField = isSensitiveField.value
-                )
+            return
+        }
+
+        val currentActive = currentSessions.firstOrNull { it.id == activeSessionId.value }
+        if (createNewIfDifferent && currentActive != null && currentActive.text.isNotBlank()) {
+            nextSessionCounter++
+            val newSession = ClipboardSession(
+                id = nextSessionCounter,
+                label = "Clip $nextSessionCounter",
+                text = text
+            )
+            clipboardSessions.value = (currentSessions + newSession).takeLast(6)
+            activeSessionId.value = newSession.id
+        } else {
+            updateActiveSessionText(text)
+        }
+        recomputeSmartPasteEta()
+    }
+
+    private fun createNewClipboardSession() {
+        triggerFeedback()
+        val clipText = if (isSensitiveField.value) "" else app.clipboardRepository.readSystemClipboardNow().text.orEmpty()
+        nextSessionCounter++
+        val newSession = ClipboardSession(
+            id = nextSessionCounter,
+            label = "Clip $nextSessionCounter",
+            text = clipText
+        )
+        clipboardSessions.value = (clipboardSessions.value + newSession).takeLast(6)
+        activeSessionId.value = newSession.id
+        recomputeSmartPasteEta()
+    }
+
+    private fun closeClipboardSession(id: Long) {
+        val remaining = clipboardSessions.value.filterNot { it.id == id }
+        if (remaining.isEmpty()) {
+            nextSessionCounter++
+            val fresh = ClipboardSession(id = nextSessionCounter, label = "Clip 1", text = "")
+            clipboardSessions.value = listOf(fresh)
+            activeSessionId.value = fresh.id
+        } else {
+            clipboardSessions.value = remaining
+            if (activeSessionId.value == id) {
+                activeSessionId.value = remaining.last().id
             }
+        }
+        recomputeSmartPasteEta()
+    }
+
+    private fun updateActiveSessionText(newText: String) {
+        val currentId = activeSessionId.value
+        clipboardSessions.value = clipboardSessions.value.map { session ->
+            if (session.id == currentId) session.copy(text = newText) else session
         }
     }
 
-    private fun startSmartPaste(forceInstant: Boolean) {
-        if (isSensitiveField.value) return
-        val text = smartPasteDraft.value
+    private fun startSmartPasteFromDraft(forceInstant: Boolean) {
+        val text = activeDraftText
         if (text.isEmpty()) return
+        startSmartPasteWithText(text = text, forceInstant = forceInstant)
+    }
 
+    private fun startSmartPasteWithText(text: String, forceInstant: Boolean) {
+        if (isSensitiveField.value || text.isEmpty()) return
         commitPendingComposing()
+
         val baseConfig = settingsState.value.smartPasteConfig
         val config = if (forceInstant) {
             baseConfig.copy(profile = SmartPasteProfile.INSTANT, instantPasteOverride = true)
@@ -613,12 +923,41 @@ class LumaTyperImeService :
 
     private fun recomputeSmartPasteEta() {
         smartPasteEtaMs.value = smartPasteEngine.estimateDurationMs(
-            text = smartPasteDraft.value,
+            text = activeDraftText,
             config = settingsState.value.smartPasteConfig
         )
     }
 
-    // --- Voice Input, Settings, Helpers ---
+    private fun recordClipToHistory(text: String, isSensitiveClip: Boolean) {
+        val settings = settingsState.value
+        serviceScope.launch {
+            app.clipboardRepository.recordToHistoryIfAllowed(
+                text = text,
+                historyEnabled = settings.clipboardHistoryEnabled,
+                historyLimit = settings.clipboardHistoryLimit,
+                isSensitiveClip = isSensitiveClip,
+                isSensitiveField = isSensitiveField.value
+            )
+        }
+    }
+
+    // --- Context, Status, Voice, Settings & Feedback ---
+
+    private fun syncContextFromCursor() {
+        val ic = currentInputConnection ?: return
+        val before = ic.getTextBeforeCursor(40, 0)?.toString().orEmpty()
+        val words = before.trimEnd().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        previousWord.value = words.lastOrNull().orEmpty()
+    }
+
+    private fun showTransientStatus(message: String) {
+        headerStatusMessage.value = message
+        statusClearJob?.cancel()
+        statusClearJob = serviceScope.launch {
+            delay(1400L)
+            headerStatusMessage.value = null
+        }
+    }
 
     private fun triggerVoiceInput() {
         triggerFeedback()
@@ -627,7 +966,6 @@ class LumaTyperImeService :
             Toast.makeText(this, "Voice input is unavailable on this device.", Toast.LENGTH_SHORT).show()
             return
         }
-        // Look for an enabled Android voice IME subtype (e.g., Google Voice Typing)
         val voiceIme = imm.enabledInputMethodList.firstOrNull { imi ->
             imm.getEnabledInputMethodSubtypeList(imi, true).any { it.mode.equals("voice", ignoreCase = true) }
         }
@@ -721,13 +1059,10 @@ class LumaTyperImeService :
         return isPassword || noPersonalized
     }
 
-    private fun resolveEnterLabel(action: Int): String = when (action) {
-        EditorInfo.IME_ACTION_SEARCH -> "Search"
-        EditorInfo.IME_ACTION_GO -> "Go"
-        EditorInfo.IME_ACTION_SEND -> "Send"
-        EditorInfo.IME_ACTION_NEXT -> "Next"
-        EditorInfo.IME_ACTION_DONE -> "Done"
-        else -> "↵"
+    private fun isEmojiCluster(cluster: String): Boolean {
+        if (cluster.length <= 1) return false
+        val firstCp = Character.codePointAt(cluster, 0)
+        return firstCp >= 0x1F000 || firstCp in 0x2600..0x27BF || cluster.contains('\u200D') || cluster.contains('\uFE0F')
     }
 
     private fun triggerFeedback() {
@@ -737,6 +1072,7 @@ class LumaTyperImeService :
             audio?.playSoundEffect(AudioManager.FX_KEY_CLICK, 0.45f)
         }
         if (settings.hapticEnabled) {
+            val strength = settings.hapticStrength
             val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
             } else {
@@ -745,10 +1081,12 @@ class LumaTyperImeService :
             }
             if (vibrator?.hasVibrator() == true) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    vibrator.vibrate(VibrationEffect.createOneShot(12L, VibrationEffect.DEFAULT_AMPLITUDE))
+                    vibrator.vibrate(
+                        VibrationEffect.createOneShot(strength.durationMs, strength.amplitude)
+                    )
                 } else {
                     @Suppress("DEPRECATION")
-                    vibrator.vibrate(12L)
+                    vibrator.vibrate(strength.durationMs)
                 }
             }
         }
@@ -761,5 +1099,31 @@ class LumaTyperImeService :
             1f
         )
         return scale == 0f
+    }
+
+    companion object {
+        /**
+         * Pure resolver tested by unit tests to determine the right Enter/Done button icon & behavior
+         * from Android's [EditorInfo].
+         */
+        fun resolveEnterAction(info: EditorInfo?): EnterActionType {
+            if (info == null) return EnterActionType.RETURN
+            return resolveEnterActionFromOptions(info.imeOptions)
+        }
+
+        fun resolveEnterActionFromOptions(imeOptions: Int): EnterActionType {
+            if ((imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0) {
+                return EnterActionType.RETURN
+            }
+            return when (imeOptions and EditorInfo.IME_MASK_ACTION) {
+                EditorInfo.IME_ACTION_SEARCH -> EnterActionType.SEARCH
+                EditorInfo.IME_ACTION_SEND -> EnterActionType.SEND
+                EditorInfo.IME_ACTION_GO -> EnterActionType.GO
+                EditorInfo.IME_ACTION_NEXT -> EnterActionType.NEXT
+                EditorInfo.IME_ACTION_PREVIOUS -> EnterActionType.PREVIOUS
+                EditorInfo.IME_ACTION_DONE -> EnterActionType.DONE
+                else -> EnterActionType.RETURN
+            }
+        }
     }
 }

@@ -237,10 +237,17 @@ private fun LumaTyperDashboardApp(viewModel: DashboardViewModel) {
                                 onCustomOverlayOpacityChange = viewModel::setCustomOverlayOpacity,
                                 onHeightScaleChange = viewModel::setKeyboardHeightScale,
                                 onFontSizeScaleChange = viewModel::setKeyFontSizeScale,
+                                onKeyCornerRadiusChange = viewModel::setKeyCornerRadiusDp,
+                                onShowKeyBordersChange = viewModel::setShowKeyBorders,
+                                onShowSubKeyHintsChange = viewModel::setShowSubKeyHints,
+                                onOneHandedModeChange = viewModel::setOneHandedMode,
+                                onBottomPaddingChange = viewModel::setBottomPaddingDp,
+                                onLongPressShortcutsChange = viewModel::setLongPressShortcutsEnabled,
                                 onNumberRowChange = viewModel::setShowNumberRow,
                                 onAnimationsChange = viewModel::setAnimationsEnabled,
                                 onSoundChange = viewModel::setSoundEnabled,
                                 onHapticChange = viewModel::setHapticEnabled,
+                                onHapticStrengthChange = viewModel::setHapticStrength,
                                 onTogglePreviewLanguage = { viewModel.setLanguage(settings.language.toggle()) }
                             )
                         }
