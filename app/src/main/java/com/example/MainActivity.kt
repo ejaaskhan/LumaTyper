@@ -222,6 +222,11 @@ private fun LumaTyperDashboardApp(viewModel: DashboardViewModel) {
                                 onAutoCapChange = viewModel::setAutoCapitalization,
                                 onIntelligentPunctChange = viewModel::setIntelligentPunctuation,
                                 onAutocorrectChange = viewModel::setAutocorrectEnabled,
+                                onAutocorrectLevelChange = viewModel::setAutocorrectLevel,
+                                onSpellCheckSuggestionsChange = viewModel::setSpellCheckSuggestionsEnabled,
+                                onShowSuggestionStripChange = viewModel::setShowSuggestionStrip,
+                                onEmojiSuggestionsChange = viewModel::setEmojiSuggestionsEnabled,
+                                onAutoSpaceAfterSuggestionChange = viewModel::setAutoSpaceAfterSuggestion,
                                 onNextWordChange = viewModel::setNextWordSuggestions,
                                 transliterateSentence = viewModel::transliterateAvroSentence,
                                 transliterateWord = viewModel::transliterateAvroWord
@@ -231,6 +236,7 @@ private fun LumaTyperDashboardApp(viewModel: DashboardViewModel) {
                         composable(DashboardTab.THEMES.route) {
                             AppearanceSettingsScreen(
                                 settings = settings,
+                                clipboardHistory = clipboardHistory,
                                 onThemeSelect = viewModel::setThemeType,
                                 onCustomColorsSelect = viewModel::setCustomColors,
                                 onCustomBackgroundUriChange = viewModel::setCustomBackgroundUri,
@@ -243,6 +249,7 @@ private fun LumaTyperDashboardApp(viewModel: DashboardViewModel) {
                                 onOneHandedModeChange = viewModel::setOneHandedMode,
                                 onBottomPaddingChange = viewModel::setBottomPaddingDp,
                                 onLongPressShortcutsChange = viewModel::setLongPressShortcutsEnabled,
+                                onLongPressDelayChange = viewModel::setLongPressDelayMs,
                                 onNumberRowChange = viewModel::setShowNumberRow,
                                 onAnimationsChange = viewModel::setAnimationsEnabled,
                                 onSoundChange = viewModel::setSoundEnabled,

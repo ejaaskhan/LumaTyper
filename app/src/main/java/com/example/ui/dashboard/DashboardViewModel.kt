@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.LumaTyperApplication
+import com.example.core.model.AutocorrectLevel
 import com.example.core.model.AvroResult
 import com.example.core.model.HapticStrength
 import com.example.core.model.KeyboardLanguage
@@ -196,6 +197,10 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
         app.settingsRepository.setLongPressShortcutsEnabled(enabled)
     }
 
+    fun setLongPressDelayMs(delayMs: Int) = viewModelScope.launch {
+        app.settingsRepository.setLongPressDelayMs(delayMs)
+    }
+
     fun setHapticStrength(strength: HapticStrength) = viewModelScope.launch {
         app.settingsRepository.setHapticStrength(strength)
     }
@@ -210,6 +215,26 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun setAutocorrectEnabled(enabled: Boolean) = viewModelScope.launch {
         app.settingsRepository.setAutocorrectEnabled(enabled)
+    }
+
+    fun setAutocorrectLevel(level: AutocorrectLevel) = viewModelScope.launch {
+        app.settingsRepository.setAutocorrectLevel(level)
+    }
+
+    fun setSpellCheckSuggestionsEnabled(enabled: Boolean) = viewModelScope.launch {
+        app.settingsRepository.setSpellCheckSuggestionsEnabled(enabled)
+    }
+
+    fun setShowSuggestionStrip(enabled: Boolean) = viewModelScope.launch {
+        app.settingsRepository.setShowSuggestionStrip(enabled)
+    }
+
+    fun setEmojiSuggestionsEnabled(enabled: Boolean) = viewModelScope.launch {
+        app.settingsRepository.setEmojiSuggestionsEnabled(enabled)
+    }
+
+    fun setAutoSpaceAfterSuggestion(enabled: Boolean) = viewModelScope.launch {
+        app.settingsRepository.setAutoSpaceAfterSuggestion(enabled)
     }
 
     fun setNextWordSuggestions(enabled: Boolean) = viewModelScope.launch {

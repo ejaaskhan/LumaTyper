@@ -1,8 +1,11 @@
 package com.example
 
 import android.view.inputmethod.EditorInfo
+import com.example.core.model.AutocorrectLevel
 import com.example.core.model.EnterActionType
 import com.example.core.model.KeyboardLanguage
+import com.example.core.model.KeyboardSettings
+import com.example.core.model.KeyboardThemeType
 import com.example.core.model.SmartPasteConfig
 import com.example.core.model.SmartPasteProfile
 import com.example.core.model.SmartPasteStatus
@@ -11,7 +14,10 @@ import com.example.engine.smartpaste.GraphemeSegmenter
 import com.example.engine.smartpaste.SmartPasteEngine
 import com.example.engine.smartpaste.TextCommitTarget
 import com.example.engine.suggestion.SuggestionEngine
+import com.example.ime.EmojiCatalog
+import com.example.ime.EmojiSkinTone
 import com.example.ime.LumaTyperImeService
+import com.example.ui.theme.KeyboardThemeManager
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -262,5 +268,93 @@ class LumaTyperEngineTest {
                 EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_ENTER_ACTION
             )
         )
+    }
+
+    @Test
+    fun emojiCatalogHasRichCollectionAndSkinToneModifiers() {
+        assertTrue(
+            "Expected large emoji library (>= 800), got ${EmojiCatalog.totalCount}",
+            EmojiCatalog.totalCount >= 800
+        )
+        assertTrue(EmojiCatalog.supportsSkinTone("👍"))
+        assertEquals("👍🏽", EmojiCatalog.applySkinTone("👍", EmojiSkinTone.MEDIUM))
+        assertEquals("👍", EmojiCatalog.applySkinTone("👍", EmojiSkinTone.DEFAULT))
+        assertEquals(6, EmojiCatalog.skinToneVariants("👋").size)
+    }
+
+    @Test
+    fun suggestionEngineSupportsTrigramsContextBoostShorthandsAndAutocorrectLevels() {
+        // English trigram next-word prediction
+        val enTrigram = suggestions.suggest(
+            language = KeyboardLanguage.ENGLISH,
+            composingWord = "",
+            previousWord = "are",
+            previousTwoWords = "how are",
+            personalWords = emptyList(),
+            autocorrectEnabled = true,
+            nextWordEnabled = true
+        )
+        assertTrue(
+            "Expected 'you' after 'how are', got ${enTrigram.map { it.text }}",
+            enTrigram.any { it.text.equals("you", ignoreCase = true) }
+        )
+
+        // Bangla trigram next-word prediction
+        val bnTrigram = suggestions.suggest(
+            language = KeyboardLanguage.BANGLA_AVRO,
+            composingWord = "",
+            previousWord = "ভালো",
+            previousTwoWords = "আমি ভালো",
+            personalWords = emptyList(),
+            autocorrectEnabled = true,
+            nextWordEnabled = true
+        )
+        assertTrue(
+            "Expected 'আছি' after 'আমি ভালো', got ${bnTrigram.map { it.text }}",
+            bnTrigram.any { it.text == "আছি" }
+        )
+
+        // Context-boosted prefix completion
+        val ctxPrefix = suggestions.suggest(
+            language = KeyboardLanguage.ENGLISH,
+            composingWord = "m",
+            previousWord = "good",
+            previousTwoWords = "",
+            personalWords = emptyList(),
+            autocorrectEnabled = true,
+            nextWordEnabled = true
+        )
+        assertEquals("morning", ctxPrefix.firstOrNull()?.text)
+
+        // Shorthand expansion in suggestions and AutocorrectLevel gating
+        val shorthandSuggestions = suggestions.suggest(
+            language = KeyboardLanguage.ENGLISH,
+            composingWord = "tmrw",
+            previousWord = "",
+            previousTwoWords = "",
+            personalWords = emptyList(),
+            autocorrectEnabled = true,
+            nextWordEnabled = true
+        )
+        assertTrue(
+            "Expected 'tomorrow' suggestion for 'tmrw', got ${shorthandSuggestions.map { it.text }}",
+            shorthandSuggestions.any { it.text.equals("tomorrow", ignoreCase = true) }
+        )
+        assertEquals(
+            "the",
+            suggestions.autoCorrectEnglishWord("teh", true, autocorrectLevel = AutocorrectLevel.MODERATE)
+        )
+        assertEquals(
+            "teh",
+            suggestions.autoCorrectEnglishWord("teh", true, autocorrectLevel = AutocorrectLevel.OFF)
+        )
+    }
+
+    @Test
+    fun amoledBlackThemeUsesTrueBlackBackgrounds() {
+        val palette = KeyboardThemeManager.resolve(KeyboardSettings(themeType = KeyboardThemeType.AMOLED_BLACK))
+        assertTrue(palette.isDark)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFF000000), palette.toolbarSurface)
+        assertEquals(null, palette.backgroundDrawableRes)
     }
 }

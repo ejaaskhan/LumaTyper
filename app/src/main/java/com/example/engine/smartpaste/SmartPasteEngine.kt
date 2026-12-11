@@ -58,11 +58,13 @@ class SmartPasteEngine(
     private var lastText: String = ""
     private var lastConfig: SmartPasteConfig = SmartPasteConfig()
     private var lastTarget: TextCommitTarget? = null
+    private var lastTargetAppName: String = ""
 
     fun start(
         text: String,
         config: SmartPasteConfig,
-        target: TextCommitTarget
+        target: TextCommitTarget,
+        targetAppName: String = ""
     ) {
         stopInternal(resetToIdle = false)
 
@@ -78,6 +80,7 @@ class SmartPasteEngine(
         lastText = cleaned
         lastConfig = config
         lastTarget = target
+        lastTargetAppName = targetAppName
         pausedFlag.value = false
 
         val profile = config.effectiveProfile
@@ -97,7 +100,9 @@ class SmartPasteEngine(
                         charsDone = totalChars,
                         totalChars = totalChars,
                         estimatedRemainingMs = 0L,
-                        activeProfile = profile
+                        activeProfile = profile,
+                        targetAppName = targetAppName,
+                        physicalKeyboardMode = false
                     )
                 } else {
                     SmartPasteState(
@@ -106,6 +111,8 @@ class SmartPasteEngine(
                         totalClusters = clusters.size,
                         totalChars = totalChars,
                         activeProfile = profile,
+                        targetAppName = targetAppName,
+                        physicalKeyboardMode = false,
                         errorMessage = "Input field is no longer active."
                     )
                 }
@@ -125,7 +132,9 @@ class SmartPasteEngine(
             charsDone = 0,
             totalChars = totalChars,
             estimatedRemainingMs = remainingMs,
-            activeProfile = profile
+            activeProfile = profile,
+            targetAppName = targetAppName,
+            physicalKeyboardMode = config.simulatePhysicalKeyboard
         )
 
         activeJob = scope.launch(workerDispatcher) {
@@ -215,7 +224,7 @@ class SmartPasteEngine(
     fun restart(targetOverride: TextCommitTarget? = null) {
         val target = targetOverride ?: lastTarget ?: return
         if (lastText.isNotEmpty()) {
-            start(lastText, lastConfig, target)
+            start(lastText, lastConfig, target, lastTargetAppName)
         }
     }
 

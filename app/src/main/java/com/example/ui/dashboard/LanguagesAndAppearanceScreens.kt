@@ -55,6 +55,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.model.AutocorrectLevel
 import com.example.core.model.AvroResult
 import com.example.core.model.ClipboardSession
 import com.example.core.model.EnterActionType
@@ -69,6 +70,7 @@ import com.example.core.model.ShiftState
 import com.example.core.model.SmartPasteState
 import com.example.core.model.SpacebarSwipeMode
 import com.example.core.model.SuggestionCandidate
+import com.example.data.db.ClipboardHistoryEntity
 import com.example.ime.LumaKeyboardView
 import com.example.ui.theme.MonoCodeFamily
 import kotlin.math.roundToInt
@@ -81,6 +83,11 @@ fun LanguagesSettingsScreen(
     onAutoCapChange: (Boolean) -> Unit,
     onIntelligentPunctChange: (Boolean) -> Unit,
     onAutocorrectChange: (Boolean) -> Unit,
+    onAutocorrectLevelChange: (AutocorrectLevel) -> Unit,
+    onSpellCheckSuggestionsChange: (Boolean) -> Unit,
+    onShowSuggestionStripChange: (Boolean) -> Unit,
+    onEmojiSuggestionsChange: (Boolean) -> Unit,
+    onAutoSpaceAfterSuggestionChange: (Boolean) -> Unit,
     onNextWordChange: (Boolean) -> Unit,
     transliterateSentence: (String) -> String,
     transliterateWord: (String) -> AvroResult,
@@ -264,7 +271,7 @@ fun LanguagesSettingsScreen(
                 }
             }
 
-            // Spacebar Swipe & Typing Intelligence
+            // Spacebar Swipe & Advanced Text Correction / Predictions
             item {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -275,7 +282,7 @@ fun LanguagesSettingsScreen(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text("Switching & Typing Intelligence", style = MaterialTheme.typography.titleMedium)
+                        Text("Text Correction & Predictions", style = MaterialTheme.typography.titleMedium)
 
                         Text(
                             text = "Spacebar Horizontal Swipe Gesture",
@@ -293,16 +300,76 @@ fun LanguagesSettingsScreen(
                         }
 
                         SettingSwitchRow(
-                            title = "Autocorrect",
-                            subtitle = "Automatically correct common English typos on space",
-                            checked = settings.autocorrectEnabled,
-                            onCheckedChange = onAutocorrectChange
+                            title = "Show Suggestion Strip",
+                            subtitle = "Display live word corrections, Avro alternatives, and predictions above the keys",
+                            checked = settings.showSuggestionStrip,
+                            onCheckedChange = onShowSuggestionStripChange
+                        )
+
+                        SettingSwitchRow(
+                            title = "Auto-Correction",
+                            subtitle = "Automatically replace misspelled English words and shorthands on space",
+                            checked = settings.autocorrectEnabled && settings.autocorrectLevel != AutocorrectLevel.OFF,
+                            onCheckedChange = { enabled ->
+                                onAutocorrectChange(enabled)
+                                if (enabled && settings.autocorrectLevel == AutocorrectLevel.OFF) {
+                                    onAutocorrectLevelChange(AutocorrectLevel.MODERATE)
+                                }
+                            }
+                        )
+
+                        Text(
+                            text = "Autocorrect Aggressiveness",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            val activeLevel = if (!settings.autocorrectEnabled) {
+                                AutocorrectLevel.OFF
+                            } else {
+                                settings.autocorrectLevel
+                            }
+                            AutocorrectLevel.entries.forEach { level ->
+                                FilterChip(
+                                    selected = activeLevel == level,
+                                    onClick = {
+                                        onAutocorrectLevelChange(level)
+                                        onAutocorrectChange(level != AutocorrectLevel.OFF)
+                                    },
+                                    label = { Text(level.label) },
+                                    modifier = Modifier.testTag("autocorrect_level_${level.id}")
+                                )
+                            }
+                        }
+
+                        SettingSwitchRow(
+                            title = "Spell-Check Suggestions",
+                            subtitle = "Smart QWERTY typo detection, transposition fixes, and Bangla Avro variants",
+                            checked = settings.spellCheckSuggestionsEnabled,
+                            onCheckedChange = onSpellCheckSuggestionsChange
                         )
                         SettingSwitchRow(
-                            title = "Next-Word Predictions",
-                            subtitle = "Context-aware suggestions in English and Bangla",
+                            title = "Next-Word & Phrase Predictions",
+                            subtitle = "Context-aware bigram & trigram predictions in English and Bangla",
                             checked = settings.nextWordSuggestions,
                             onCheckedChange = onNextWordChange
+                        )
+                        SettingSwitchRow(
+                            title = "Contextual Emoji Suggestions",
+                            subtitle = "Offer matching emojis in the suggestion strip as you type",
+                            checked = settings.emojiSuggestionsEnabled,
+                            onCheckedChange = onEmojiSuggestionsChange
+                        )
+                        SettingSwitchRow(
+                            title = "Auto-Space After Suggestion",
+                            subtitle = "Automatically insert a space after tapping a predicted word",
+                            checked = settings.autoSpaceAfterSuggestion,
+                            onCheckedChange = onAutoSpaceAfterSuggestionChange
                         )
                         SettingSwitchRow(
                             title = "Auto-Capitalization",
@@ -326,6 +393,7 @@ fun LanguagesSettingsScreen(
 @Composable
 fun AppearanceSettingsScreen(
     settings: KeyboardSettings,
+    clipboardHistory: List<ClipboardHistoryEntity>,
     onThemeSelect: (KeyboardThemeType) -> Unit,
     onCustomColorsSelect: (bg: Long, key: Long, accent: Long, text: Long) -> Unit,
     onCustomBackgroundUriChange: (String?) -> Unit,
@@ -338,6 +406,7 @@ fun AppearanceSettingsScreen(
     onOneHandedModeChange: (OneHandedMode) -> Unit,
     onBottomPaddingChange: (Float) -> Unit,
     onLongPressShortcutsChange: (Boolean) -> Unit,
+    onLongPressDelayChange: (Int) -> Unit,
     onNumberRowChange: (Boolean) -> Unit,
     onAnimationsChange: (Boolean) -> Unit,
     onSoundChange: (Boolean) -> Unit,
@@ -415,6 +484,26 @@ fun AppearanceSettingsScreen(
             item {
                 val activePreviewSession = previewSessions.firstOrNull { it.id == previewActiveSessionId }
                     ?: previewSessions.first()
+                val previewClips = remember(clipboardHistory) {
+                    if (clipboardHistory.isNotEmpty()) {
+                        clipboardHistory
+                    } else {
+                        listOf(
+                            ClipboardHistoryEntity(
+                                id = 1L,
+                                content = "আমি বাংলা ভালোবাসি 🇧🇩✨ — LumaTyper",
+                                timestamp = System.currentTimeMillis() - 60_000L,
+                                isPinned = true
+                            ),
+                            ClipboardHistoryEntity(
+                                id = 2L,
+                                content = "Meeting link ready for 4:30 PM today.",
+                                timestamp = System.currentTimeMillis() - 180_000L,
+                                isPinned = false
+                            )
+                        )
+                    }
+                }
                 Card(
                     shape = RoundedCornerShape(18.dp),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
@@ -447,13 +536,13 @@ fun AppearanceSettingsScreen(
                         smartPasteDraft = activePreviewSession.text,
                         smartPasteState = SmartPasteState(),
                         smartPasteEtaMs = 3200L,
-                        clipboardHistory = emptyList(),
+                        clipboardHistory = previewClips,
                         recentEmojis = listOf("❤️", "😊", "🇧🇩", "✨", "🔥", "👍"),
                         reducedMotion = false,
                         onCharacterKey = { previewStatus = null },
-                        onLongPressCharacter = { previewStatus = null },
-                        onShortcutCut = { previewStatus = "Cut shortcut (Hold X)" },
-                        onShortcutCopy = { previewStatus = "Copy shortcut (Hold C)" },
+                        onLongPressCharacter = { previewStatus = "Symbol $it" },
+                        onShortcutCut = { previewStatus = "Smart Cut (Hold X) ✂" },
+                        onShortcutCopy = { previewStatus = "Smart Copy (Hold C) ⧉" },
                         onShortcutPaste = {
                             previewStatus = if (settings.smartPasteConfig.isInstantMode) {
                                 "Instant Paste (Hold V)"
@@ -461,6 +550,7 @@ fun AppearanceSettingsScreen(
                                 "Smart Paste (Hold V)"
                             }
                         },
+                        onShortcutInstantPaste = { previewStatus = "Instant Paste (Hold B) ⚡" },
                         onBackspace = {},
                         onShiftTap = {
                             previewShift = if (previewShift == ShiftState.OFF) ShiftState.SINGLE else ShiftState.OFF
@@ -518,6 +608,10 @@ fun AppearanceSettingsScreen(
                         onResumeSmartPaste = {},
                         onStopSmartPaste = {},
                         onRestartSmartPaste = {},
+                        onQuickPasteText = { _, forceInstant ->
+                            previewPanel = KeyboardPanel.KEYBOARD
+                            previewStatus = if (forceInstant) "Instant Pasted ⚡" else "Pasted ✓"
+                        },
                         onSelectHistoryItem = {},
                         onTogglePinHistory = {},
                         onDeleteHistoryItem = {},
@@ -798,11 +892,40 @@ fun AppearanceSettingsScreen(
                         Text("Shortcuts & Tactile Feedback", style = MaterialTheme.typography.titleMedium)
 
                         SettingSwitchRow(
-                            title = "Long-Press X / C / V Shortcuts",
-                            subtitle = "Hold X to Cut, C to Copy, and V to Smart Paste (or Instant Paste when Instant Mode is selected)",
+                            title = "Long-Press X / C / V / B Shortcuts",
+                            subtitle = "Hold X for Smart Cut, C for Smart Copy, V for Smart/Instant Paste, and B to Instant Paste ⚡ immediately",
                             checked = settings.longPressShortcutsEnabled,
                             onCheckedChange = onLongPressShortcutsChange
                         )
+
+                        // Instant Symbol & Shortcut Long-Press Response Speed
+                        LabeledSlider(
+                            label = "Symbol & Shortcut Long-Press Delay",
+                            valueLabel = "${settings.longPressDelayMs} ms",
+                            value = settings.longPressDelayMs.toFloat(),
+                            range = 140f..320f,
+                            onValueChange = { onLongPressDelayChange(it.roundToInt()) }
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(
+                                "Instant (150ms)" to 150,
+                                "Fast (185ms)" to 185,
+                                "Balanced (240ms)" to 240
+                            ).forEach { (label, ms) ->
+                                FilterChip(
+                                    selected = kotlin.math.abs(settings.longPressDelayMs - ms) <= 10,
+                                    onClick = { onLongPressDelayChange(ms) },
+                                    label = { Text(label) },
+                                    modifier = Modifier.testTag("long_press_preset_$ms")
+                                )
+                            }
+                        }
+
                         SettingSwitchRow(
                             title = "Lightweight Animations",
                             subtitle = "Smooth key scaling and language transitions (respects system reduced motion)",
@@ -850,6 +973,10 @@ private fun ThemeSwatchDot(theme: KeyboardThemeType, customAccent: Long) {
         KeyboardThemeType.RENAISSANCE_GOLD -> Color(0xFF3E1920) to Color(0xFFE6BE5C)
         KeyboardThemeType.INDIGO_WOODBLOCK -> Color(0xFF152742) to Color(0xFF83BCE8)
         KeyboardThemeType.MIDNIGHT -> Color(0xFF0E1522) to Color(0xFFDFB553)
+        KeyboardThemeType.AMOLED_BLACK -> Color(0xFF000000) to Color(0xFFE8C15A)
+        KeyboardThemeType.OBSIDIAN_TEAL -> Color(0xFF0B1F28) to Color(0xFF38D9C0)
+        KeyboardThemeType.VELVET_ROSE -> Color(0xFF27131F) to Color(0xFFF0A6B8)
+        KeyboardThemeType.NORDIC_FROST -> Color(0xFFECF2F8) to Color(0xFF235789)
         KeyboardThemeType.PARCHMENT -> Color(0xFFF3EBD8) to Color(0xFF8C3D2E)
         KeyboardThemeType.BOTANICAL_SAGE -> Color(0xFFE6EFE8) to Color(0xFF2F6A4F)
         KeyboardThemeType.MINIMAL -> Color(0xFFF4F5F7) to Color(0xFF1F354D)

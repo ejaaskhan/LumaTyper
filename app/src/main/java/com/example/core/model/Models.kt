@@ -109,7 +109,8 @@ data class SmartPasteConfig(
     val timingVariation: Float = 0.30f,
     val punctuationPauseMultiplier: Float = 2.6f,
     val paragraphDelayMs: Long = 650L,
-    val instantPasteOverride: Boolean = false
+    val instantPasteOverride: Boolean = false,
+    val simulatePhysicalKeyboard: Boolean = true
 ) {
     val effectiveProfile: SmartPasteProfile
         get() = if (instantPasteOverride) SmartPasteProfile.INSTANT else profile
@@ -160,6 +161,8 @@ data class SmartPasteState(
     val totalChars: Int = 0,
     val estimatedRemainingMs: Long = 0L,
     val activeProfile: SmartPasteProfile = SmartPasteProfile.MODERATE_HUMAN,
+    val targetAppName: String = "",
+    val physicalKeyboardMode: Boolean = false,
     val errorMessage: String? = null
 ) {
     val progress: Float
@@ -208,6 +211,26 @@ enum class KeyboardThemeType(
         id = "midnight",
         displayName = "Midnight",
         subtitle = "Starry indigo gallery with brass highlights"
+    ),
+    AMOLED_BLACK(
+        id = "amoled_black",
+        displayName = "AMOLED Black",
+        subtitle = "True #000000 OLED canvas & luminous gold accents"
+    ),
+    OBSIDIAN_TEAL(
+        id = "obsidian_teal",
+        displayName = "Obsidian Teal",
+        subtitle = "Deep ocean slate with bioluminescent cyan ink"
+    ),
+    VELVET_ROSE(
+        id = "velvet_rose",
+        displayName = "Velvet Rose",
+        subtitle = "Warm plum noir with champagne rose highlights"
+    ),
+    NORDIC_FROST(
+        id = "nordic_frost",
+        displayName = "Nordic Frost",
+        subtitle = "Crisp glacial alabaster with cobalt ink"
     ),
     BOTANICAL_SAGE(
         id = "botanical_sage",
@@ -273,6 +296,22 @@ enum class EnterActionType(val label: String) {
     PREVIOUS("Prev")
 }
 
+enum class AutocorrectLevel(
+    val id: String,
+    val label: String,
+    val maxAutoFixScore: Float
+) {
+    OFF("off", "Off", 0f),
+    MILD("mild", "Gentle", 0.90f),
+    MODERATE("moderate", "Balanced", 1.32f),
+    AGGRESSIVE("aggressive", "Strong", 1.85f);
+
+    companion object {
+        fun fromId(id: String?): AutocorrectLevel =
+            entries.firstOrNull { it.id == id } ?: MODERATE
+    }
+}
+
 data class KeyboardSettings(
     val language: KeyboardLanguage = KeyboardLanguage.ENGLISH,
     val themeType: KeyboardThemeType = KeyboardThemeType.CLASSIC_ART,
@@ -289,7 +328,8 @@ data class KeyboardSettings(
     val showSubKeyHints: Boolean = true,
     val oneHandedMode: OneHandedMode = OneHandedMode.OFF,
     val bottomPaddingDp: Float = 4f, // 0f..24f
-    val longPressShortcutsEnabled: Boolean = true, // Long-press X/C/V -> Cut/Copy/Paste
+    val longPressShortcutsEnabled: Boolean = true, // Long-press X/C/V/B -> Cut/Copy/Paste/Instant Paste
+    val longPressDelayMs: Int = 185, // 140..360ms instant symbol & shortcut response
     val showNumberRow: Boolean = true,
     val animationsEnabled: Boolean = true,
     val soundEnabled: Boolean = false,
@@ -298,6 +338,11 @@ data class KeyboardSettings(
     val autoCapitalization: Boolean = true,
     val intelligentPunctuation: Boolean = true,
     val autocorrectEnabled: Boolean = true,
+    val autocorrectLevel: AutocorrectLevel = AutocorrectLevel.MODERATE,
+    val spellCheckSuggestionsEnabled: Boolean = true,
+    val showSuggestionStrip: Boolean = true,
+    val emojiSuggestionsEnabled: Boolean = true,
+    val autoSpaceAfterSuggestion: Boolean = true,
     val nextWordSuggestions: Boolean = true,
     val spacebarSwipeMode: SpacebarSwipeMode = SpacebarSwipeMode.SWITCH_LANGUAGE,
     val smartPasteConfig: SmartPasteConfig = SmartPasteConfig(),

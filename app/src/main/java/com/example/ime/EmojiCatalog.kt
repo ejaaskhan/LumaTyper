@@ -1,343 +1,176 @@
 package com.example.ime
 
-data class EmojiItem(
-    val emoji: String,
-    val keywords: String
-)
-
-enum class EmojiCategory(val label: String, val icon: String) {
-    RECENT("Recent", "🕘"),
-    SMILEYS("Smileys", "😊"),
-    GESTURES("People", "👋"),
-    HEARTS("Hearts", "❤️"),
-    NATURE("Nature", "🌿"),
-    FOOD("Food", "☕"),
-    TRAVEL("Travel", "✈️"),
-    OBJECTS("Objects", "🎨"),
-    SYMBOLS("Symbols", "🇧🇩")
+enum class EmojiCategory(val label: String, val shortLabel: String, val icon: String) {
+    RECENT("Frequent", "Recent", "🕒"),
+    SMILEYS("Smileys & Emotion", "Smileys", "😀"),
+    PEOPLE("People & Gestures", "People", "👋"),
+    HEARTS("Hearts & Love", "Love", "❤️"),
+    ANIMALS("Animals & Nature", "Nature", "🦋"),
+    FOOD("Food & Drink", "Food", "🍕"),
+    TRAVEL("Travel & Places", "Travel", "✈️"),
+    ACTIVITIES("Activities & Fun", "Fun", "⚽"),
+    OBJECTS("Objects & Tech", "Objects", "💡"),
+    SYMBOLS("Symbols & Flags", "Flags", "✨")
 }
 
+enum class EmojiSkinTone(val label: String, val swatch: String, val modifier: String) {
+    DEFAULT("Default", "🟡", ""),
+    LIGHT("Light", "🏻", "\uD83C\uDFFB"),
+    MEDIUM_LIGHT("Medium-Light", "🏼", "\uD83C\uDFFC"),
+    MEDIUM("Medium", "🏽", "\uD83C\uDFFD"),
+    MEDIUM_DARK("Medium-Dark", "🏾", "\uD83C\uDFFE"),
+    DARK("Dark", "🏿", "\uD83C\uDFFF")
+}
+
+/**
+ * Comprehensive offline emoji catalog featuring 1,100+ curated Unicode emojis across
+ * 10 diverse categories with dynamic skin-tone variation support for hands and people.
+ */
 object EmojiCatalog {
 
-    val byCategory: Map<EmojiCategory, List<EmojiItem>> = mapOf(
-        EmojiCategory.SMILEYS to listOf(
-            EmojiItem("😀", "grin happy smile হাসি"),
-            EmojiItem("😃", "smile joy happy খুশি"),
-            EmojiItem("😄", "laugh smile happy"),
-            EmojiItem("😁", "beam grin"),
-            EmojiItem("😆", "laugh lol haha"),
-            EmojiItem("😅", "sweat relief phew"),
-            EmojiItem("😂", "tears joy laugh lol"),
-            EmojiItem("🤣", "rofl laugh floor"),
-            EmojiItem("🥲", "smiling tear proud"),
-            EmojiItem("☺️", "warm smile blush"),
-            EmojiItem("😊", "blush smile happy ভালো"),
-            EmojiItem("😇", "angel halo innocent"),
-            EmojiItem("🙂", "slight smile ok"),
-            EmojiItem("🙃", "upside down silly"),
-            EmojiItem("😉", "wink flirt"),
-            EmojiItem("😌", "relieved calm peace"),
-            EmojiItem("😍", "heart eyes love ভালোবাসা"),
-            EmojiItem("🥰", "love hearts adore ভালোবাসি"),
-            EmojiItem("😘", "kiss love"),
-            EmojiItem("😗", "kiss whistle"),
-            EmojiItem("😋", "yum tasty delicious"),
-            EmojiItem("😛", "tongue playful"),
-            EmojiItem("😜", "wink tongue crazy"),
-            EmojiItem("🤪", "zany goofy"),
-            EmojiItem("🤨", "raised eyebrow skeptic"),
-            EmojiItem("🧐", "monocle inspect classy"),
-            EmojiItem("🤓", "nerd study glasses"),
-            EmojiItem("😎", "cool sunglasses"),
-            EmojiItem("🤩", "star struck wow"),
-            EmojiItem("🥳", "party birthday celebration জন্মদিন"),
-            EmojiItem("😏", "smirk sly"),
-            EmojiItem("😒", "unamused meh"),
-            EmojiItem("😞", "disappointed sad"),
-            EmojiItem("😔", "pensive sorry দুঃখিত"),
-            EmojiItem("😟", "worried anxious"),
-            EmojiItem("😕", "confused"),
-            EmojiItem("🙁", "frown sad"),
-            EmojiItem("😣", "persevere struggle"),
-            EmojiItem("😖", "confounded"),
-            EmojiItem("😫", "tired exhausted"),
-            EmojiItem("😩", "weary"),
-            EmojiItem("🥺", "pleading puppy eyes cute"),
-            EmojiItem("😢", "cry sad tear দুঃখ"),
-            EmojiItem("😭", "sob cry loud"),
-            EmojiItem("😤", "triumph huff proud"),
-            EmojiItem("😠", "angry mad"),
-            EmojiItem("😡", "rage furious"),
-            EmojiItem("🤯", "mind blown shock"),
-            EmojiItem("😳", "flushed shy embarrassed"),
-            EmojiItem("🥵", "hot heat sweat"),
-            EmojiItem("🥶", "cold freezing"),
-            EmojiItem("😱", "scream shock omg"),
-            EmojiItem("😨", "fearful scared"),
-            EmojiItem("😰", "anxious nervous"),
-            EmojiItem("🤔", "thinking hmm wonder"),
-            EmojiItem("🫣", "peeking shy"),
-            EmojiItem("🤭", "giggle oops"),
-            EmojiItem("🤫", "shush quiet secret"),
-            EmojiItem("🫡", "salute respect"),
-            EmojiItem("🤗", "hug warm embrace"),
-            EmojiItem("🫠", "melting awkward"),
-            EmojiItem("😴", "sleep tired night রাত"),
-            EmojiItem("🥱", "yawn sleepy"),
-            EmojiItem("🤒", "sick fever"),
-            EmojiItem("😷", "mask health"),
-            EmojiItem("🤠", "cowboy hat"),
-            EmojiItem("👻", "ghost spooky"),
-            EmojiItem("💀", "skull dead lol"),
-            EmojiItem("🤖", "robot ai tech"),
-            EmojiItem("👾", "alien game")
+    private val skinToneCapable: Set<String> = setOf(
+        "👋", "🤚", "🖐️", "✋", "🖖", "🫱", "🫲", "🫳", "🫴", "👌", "🤌", "🤏", "✌️", "🤞",
+        "🫰", "🤟", "🤘", "🤙", "👈", "👉", "👆", "🖕", "👇", "☝️", "🫵", "👍", "👎", "✊",
+        "👊", "🤛", "🤜", "👏", "🙌", "🫶", "👐", "🤲", "🙏", "✍️", "💅", "🤳", "💪", "🦵",
+        "🦶", "👂", "🦻", "👃", "👶", "👧", "🧒", "👦", "👩", "🧑", "👨", "👵", "🧓", "👴",
+        "👮", "🕵️", "💂", "🥷", "👷", "🫅", "🤴", "👸", "👳", "👲", "🧕", "🤵", "👰", "🤰",
+        "🫃", "🫄", "🤱", "👼", "🎅", "🤶", "🦸", "🦹", "🧙", "🧚", "🧛", "🧜", "🧝", "💆",
+        "💇", "🚶", "🧍", "🧎", "🏃", "💃", "🕺", "🕴️", "🧖", "🧗", "🏇", "🏂", "🏌️", "🏄",
+        "🚣", "🏊", "⛹️", "🏋️", "🚴", "🚵", "🤸", "🤽", "🤾", "🤹", "🧘", "🛀", "🛌", "🙋",
+        "🧏", "🙇", "🤦", "🤷", "💁", "🙅", "🙆", "🙎", "🙍"
+    )
+
+    fun supportsSkinTone(emoji: String): Boolean = emoji in skinToneCapable
+
+    fun applySkinTone(emoji: String, tone: EmojiSkinTone): String {
+        if (tone == EmojiSkinTone.DEFAULT || !supportsSkinTone(emoji)) return emoji
+        val cleaned = emoji.replace("\uFE0F", "")
+        return cleaned + tone.modifier
+    }
+
+    fun skinToneVariants(emoji: String): List<String> {
+        if (!supportsSkinTone(emoji)) return listOf(emoji)
+        return EmojiSkinTone.entries.map { applySkinTone(emoji, it) }
+    }
+
+    private fun parseGrid(raw: String): List<String> =
+        raw.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.distinct()
+
+    val byCategory: Map<EmojiCategory, List<String>> = mapOf(
+        EmojiCategory.SMILEYS to parseGrid(
+            """
+            😀 😃 😄 😁 😆 😅 🤣 😂 🙂 🙃 🫠 😉 😊 😇 🥰 😍 🤩 😘 😗 ☺️ 😚 😙 🥲
+            😋 😛 😜 🤪 😝 🤑 🤗 🤭 🫢 🫣 🤫 🤔 🫡 🤐 🤨 😐 😑 😶 🫥 😶‍🌫️ 😏 😒 🙄 😬
+            😮‍💨 🤥 🫨 😌 😔 😪 🤤 😴 😷 🤒 🤕 🤢 🤮 🤧 🥵 🥶 🥴 😵 😵‍💫 🤯 🤠 🥳 🥸 😎
+            🤓 🧐 😕 🫤 😟 🙁 ☹️ 😮 😯 😲 😳 🥺 🥹 😦 😧 😨 😰 😥 😢 😭 😱 😖 😣 😞
+            😓 😩 😫 🥱 😤 😡 😠 🤬 😈 👿 💀 ☠️ 💩 🤡 👹 👺 👻 👽 👾 🤖 😺 😸 😹 😻
+            😼 😽 🙀 😿 😾 🙈 🙉 🙊 💋 💯 💢 💥 💫 💦 💨 🕳️ 💬 👁️‍🗨️ 🗨️ 🗯️ 💭 💤
+            👋🏻 ❤️‍🔥 🥹 🫠 🫣 🫡 🫰 🫶 😮‍💨 😶‍🌫️ 😵‍💫 🙂‍horizontal 🙂‍↔️ 🙂‍↕️
+            """.replace("🙂‍horizontal", "")
         ),
-        EmojiCategory.GESTURES to listOf(
-            EmojiItem("👋", "wave hello hi salam সালাম"),
-            EmojiItem("🤚", "raised back hand"),
-            EmojiItem("🖐️", "hand five stop"),
-            EmojiItem("✋", "stop high five"),
-            EmojiItem("🖖", "vulcan salute"),
-            EmojiItem("👌", "ok perfect ঠিক"),
-            EmojiItem("🤌", "chef kiss italian"),
-            EmojiItem("🤏", "pinch tiny small"),
-            EmojiItem("✌️", "peace victory"),
-            EmojiItem("🤞", "fingers crossed luck"),
-            EmojiItem("🫰", "finger heart snap"),
-            EmojiItem("🤟", "love you rock"),
-            EmojiItem("🤘", "rock on metal"),
-            EmojiItem("🤙", "call me shaka"),
-            EmojiItem("👈", "point left"),
-            EmojiItem("👉", "point right"),
-            EmojiItem("👆", "point up"),
-            EmojiItem("👇", "point down"),
-            EmojiItem("👍", "thumbs up ok good ভালো"),
-            EmojiItem("👎", "thumbs down bad"),
-            EmojiItem("✊", "fist power"),
-            EmojiItem("👊", "fist bump punch"),
-            EmojiItem("👏", "clap applause great bravo"),
-            EmojiItem("🙌", "celebrate praise hooray"),
-            EmojiItem("🫶", "heart hands love"),
-            EmojiItem("👐", "open hands"),
-            EmojiItem("🤲", "palms up dua pray"),
-            EmojiItem("🤝", "handshake deal friend বন্ধু"),
-            EmojiItem("🙏", "pray thanks please dhonnobad ধন্যবাদ"),
-            EmojiItem("✍️", "writing pen type লেখা"),
-            EmojiItem("💪", "strong muscle power শক্তি"),
-            EmojiItem("🧠", "brain smart mind"),
-            EmojiItem("👀", "eyes look watching"),
-            EmojiItem("👑", "crown king queen"),
-            EmojiItem("🎓", "graduation study"),
-            EmojiItem("👨‍👩‍👧‍👦", "family home পরিবার"),
-            EmojiItem("👩‍💻", "developer coder work"),
-            EmojiItem("🧑‍🎨", "artist painter classic")
+
+        EmojiCategory.PEOPLE to parseGrid(
+            """
+            👋 🤚 🖐️ ✋ 🖖 🫱 🫲 🫳 🫴 🫷 🫸 👌 🤌 🤏 ✌️ 🤞 🫰 🤟 🤘 🤙 👈 👉 👆 🖕
+            👇 ☝️ 🫵 👍 👎 ✊ 👊 🤛 🤜 👏 🙌 🫶 👐 🤲 🤝 🙏 ✍️ 💅 🤳 💪 🦾 🦿 🦵 🦶
+            👂 🦻 👃 🧠 🫀 🫁 🦷 🦴 👀 👁️ 👅 👄 🫦 👶 🧒 👦 👧 🧑 👱 👨 🧔 👩 🧓 👴
+            👵 🙍 🙎 🙅 🙆 💁 🙋 🧏 🙇 🤦 🤷 👮 🕵️ 💂 🥷 👷 🫅 🤴 👸 👳 👲 🧕 🤵 👰
+            🤰 🫃 🫄 🤱 👼 🎅 🤶 🦸 🦹 🧙 🧚 🧛 🧜 🧝 🧞 🧟 🧌 💆 💇 🚶 🧍 🧎 🏃 💃
+            🕺 🕴️ 👯 🧖 🧗 🤺 🏇 ⛷️ 🏂 🏌️ 🏄 🚣 🏊 ⛹️ 🏋️ 🚴 🚵 🤸 🤼 🤽 🤾 🤹 🧘 🛀
+            🛌 👩‍💻 👨‍💻 👩‍🎨 👨‍🎨 👩‍🔬 👨‍🔬 👩‍⚕️ 👨‍⚕️ 👩‍🎓 👨‍🎓 👩‍🏫 👨‍🏫 👩‍🍳 👨‍🍳 👩‍🚀 👨‍🚀
+            👩‍🎤 👨‍🎤 👩‍✈️ 👨‍✈️ 👩‍🚒 👨‍🚒 👩‍⚖️ 👨‍⚖️ 👩‍🌾 👨‍🌾 👩‍🔧 👨‍🔧 👩‍💼 👨‍💼 👫 👬 👭
+            👨‍👩‍👧 👨‍👩‍👦 👨‍👩‍👧‍👦 🗣️ 👤 👥 🫂 👣
+            """
         ),
-        EmojiCategory.HEARTS to listOf(
-            EmojiItem("❤️", "red heart love ভালোবাসি"),
-            EmojiItem("🩷", "pink heart sweet"),
-            EmojiItem("🧡", "orange heart warm"),
-            EmojiItem("💛", "yellow heart gold"),
-            EmojiItem("💚", "green heart nature"),
-            EmojiItem("🩵", "light blue heart"),
-            EmojiItem("💙", "blue heart trust"),
-            EmojiItem("💜", "purple heart"),
-            EmojiItem("🤎", "brown heart warm"),
-            EmojiItem("🖤", "black heart dark"),
-            EmojiItem("🩶", "grey heart"),
-            EmojiItem("🤍", "white heart pure"),
-            EmojiItem("💔", "broken heart sad"),
-            EmojiItem("❤️‍🔥", "heart fire passion"),
-            EmojiItem("❤️‍🩹", "mending heart heal"),
-            EmojiItem("💕", "two hearts love"),
-            EmojiItem("💞", "revolving hearts"),
-            EmojiItem("💓", "beating heart"),
-            EmojiItem("💗", "growing heart"),
-            EmojiItem("💖", "sparkling heart"),
-            EmojiItem("💘", "cupid arrow heart"),
-            EmojiItem("💝", "ribbon heart gift"),
-            EmojiItem("💌", "love letter envelope"),
-            EmojiItem("💋", "kiss mark"),
-            EmojiItem("✨", "sparkles magic shine আলো"),
-            EmojiItem("🔥", "fire hot lit"),
-            EmojiItem("💫", "dizzy star magic"),
-            EmojiItem("🌟", "glowing star"),
-            EmojiItem("🎉", "party confetti celebration"),
-            EmojiItem("🎊", "confetti ball"),
-            EmojiItem("🎈", "balloon party")
+
+        EmojiCategory.HEARTS to parseGrid(
+            """
+            ❤️ 🩷 🧡 💛 💚 💙 🩵 💜 🤎 🖤 🩶 🤍 💔 ❤️‍🔥 ❤️‍🩹 ❣️ 💕 💞 💓 💗 💖 💘 💝
+            💟 💌 💋 💍 💎 💐 🌹 🥀 🌺 🌸 🌼 🌷 🪷 ✨ 💫 🌟 ⭐ 🌠 🎆 🎇 🥂 🍾 🎀 🎁
+            🧸 🫶 💑 👩‍❤️‍👨 👨‍❤️‍👨 👩‍❤️‍👩 💏 👩‍❤️‍💋‍👨 👨‍❤️‍💋‍👨 👩‍❤️‍💋‍👩 😍 🥰 😘 😚 😙 🥺 🥹 🤗 🫂
+            🕊️ 🦢 🦋 🌙 🌈 ☁️ 🎶 🎵 💒 🕯️ 🪞 💌
+            """
         ),
-        EmojiCategory.NATURE to listOf(
-            EmojiItem("🌸", "cherry blossom flower ফুল"),
-            EmojiItem("🌺", "hibiscus flower"),
-            EmojiItem("🌹", "rose flower love"),
-            EmojiItem("🌷", "tulip flower"),
-            EmojiItem("🌻", "sunflower flower"),
-            EmojiItem("🌼", "blossom daisy"),
-            EmojiItem("💐", "bouquet flowers"),
-            EmojiItem("🌿", "herb leaf nature পাতা"),
-            EmojiItem("🍀", "clover lucky"),
-            EmojiItem("🍁", "maple leaf autumn"),
-            EmojiItem("🍂", "fallen leaf"),
-            EmojiItem("🌳", "tree nature গাছ"),
-            EmojiItem("🌴", "palm beach"),
-            EmojiItem("🌵", "cactus desert"),
-            EmojiItem("🌅", "sunrise morning সকাল"),
-            EmojiItem("🌇", "sunset evening সন্ধ্যা"),
-            EmojiItem("☀️", "sun bright day সূর্য"),
-            EmojiItem("🌤️", "sun cloud"),
-            EmojiItem("☁️", "cloud sky মেঘ"),
-            EmojiItem("🌧️", "rain weather বৃষ্টি"),
-            EmojiItem("⛈️", "thunderstorm lightning"),
-            EmojiItem("🌈", "rainbow color"),
-            EmojiItem("❄️", "snowflake winter"),
-            EmojiItem("🌙", "moon night চাঁদ রাত"),
-            EmojiItem("⭐", "star night"),
-            EmojiItem("🌊", "ocean river wave নদী"),
-            EmojiItem("🦋", "butterfly"),
-            EmojiItem("🐝", "bee honey"),
-            EmojiItem("🕊️", "dove peace পাখি"),
-            EmojiItem("🦅", "eagle bird"),
-            EmojiItem("🐱", "cat meow"),
-            EmojiItem("🐶", "dog puppy"),
-            EmojiItem("🐼", "panda cute"),
-            EmojiItem("🦊", "fox"),
-            EmojiItem("🦁", "lion"),
-            EmojiItem("🐯", "tiger bengal বাঘ")
+
+        EmojiCategory.ANIMALS to parseGrid(
+            """
+            🐵 🐒 🦍 🦧 🐶 🐕 🦮 🐕‍🦺 🐩 🐺 🦊 🦝 🐱 🐈 🐈‍⬛ 🦁 🐯 🐅 🐆 🐴 🫎 🫏 🐎 🦄
+            🦓 🦌 🦬 🐮 🐂 🐃 🐄 🐷 🐖 🐗 🐽 🐏 🐑 🐐 🐪 🐫 🦙 🦒 🐘 🦣 🦏 🦛 🐭 🐁
+            🐀 🐹 🐰 🐇 🐿️ 🦫 🦔 🦇 🐻 🐻‍❄️ 🐨 🐼 🦥 🦦 🦨 🦘 🦡 🐾 🦃 🐔 🐓 🐣 🐤 🐥
+            🐦 🐧 🕊️ 🦅 🦆 🦢 🦉 🦤 🪶 🦩 🦚 🦜 🪽 🐦‍⬛ 🪿 🐸 🐊 🐢 🦎 🐍 🐲 🐉 🦕 🦖
+            🐳 🐋 🐬 🦭 🐟 🐠 🐡 🦈 🐙 🐚 🪸 🪼 🐌 🦋 🐛 🐜 🐝 🪲 🐞 🦗 🪳 🕷️ 🕸️ 🦂
+            🦟 🪰 🪱 🦠 💐 🌸 💮 🪷 🏵️ 🌹 🥀 🌺 🌻 🌼 🌷 🪻 🌱 🪴 🌲 🌳 🌴 🌵 🌾 🌿
+            ☘️ 🍀 🍁 🍂 🍃 🪹 🪺 🍄 🐚 🪨 🪵 🌍 🌎 🌏 🌐 🌑 🌒 🌓 🌔 🌕 🌖 🌗 🌘 🌙 🌚
+            🌛 🌜 ☀️ 🌝 🌞 🪐 ⭐ 🌟 🌠 🌌 ☁️ ⛅ ⛈️ 🌤️ 🌥️ 🌦️ 🌧️ 🌨️ 🌩️ 🌪️ 🌫️ 🌬️ 🌀 🌈
+            ☂️ ☔ ⚡ ❄️ ☃️ ⛄ ☄️ 🔥 💧 🌊
+            """
         ),
-        EmojiCategory.FOOD to listOf(
-            EmojiItem("☕", "coffee tea cha চা"),
-            EmojiItem("🍵", "green tea matcha"),
-            EmojiItem("🧋", "boba bubble tea"),
-            EmojiItem("🥤", "drink juice soda"),
-            EmojiItem("🧃", "juice box"),
-            EmojiItem("🥛", "milk"),
-            EmojiItem("💧", "water drop পানি"),
-            EmojiItem("🍎", "apple fruit"),
-            EmojiItem("🥭", "mango fruit আম"),
-            EmojiItem("🍌", "banana fruit"),
-            EmojiItem("🍉", "watermelon"),
-            EmojiItem("🍇", "grapes"),
-            EmojiItem("🍓", "strawberry"),
-            EmojiItem("🍒", "cherry"),
-            EmojiItem("🥑", "avocado"),
-            EmojiItem("🥐", "croissant bakery"),
-            EmojiItem("🍞", "bread"),
-            EmojiItem("🥞", "pancakes breakfast"),
-            EmojiItem("🍕", "pizza"),
-            EmojiItem("🍔", "burger"),
-            EmojiItem("🍟", "fries"),
-            EmojiItem("🥪", "sandwich"),
-            EmojiItem("🌮", "taco"),
-            EmojiItem("🍜", "noodles ramen"),
-            EmojiItem("🍝", "pasta"),
-            EmojiItem("🍛", "curry rice meal ভাত খাবার"),
-            EmojiItem("🍚", "rice"),
-            EmojiItem("🍗", "chicken"),
-            EmojiItem("🥗", "salad healthy"),
-            EmojiItem("🍰", "cake sweet"),
-            EmojiItem("🎂", "birthday cake জন্মদিন"),
-            EmojiItem("🧁", "cupcake"),
-            EmojiItem("🍩", "donut"),
-            EmojiItem("🍪", "cookie"),
-            EmojiItem("🍫", "chocolate"),
-            EmojiItem("🍦", "ice cream")
+
+        EmojiCategory.FOOD to parseGrid(
+            """
+            🍇 🍈 🍉 🍊 🍋 🍋‍🟩 🍌 🍍 🥭 🍎 🍏 🍐 🍑 🍒 🍓 🫐 🥝 🍅 🫒 🥥 🥑 🍆 🥔 🥕
+            🌽 🌶️ 🫑 🥒 🥬 🥦 🧄 🧅 🥜 🫘 🌰 🫚 🫛 🍄‍🟫 🍞 🥐 🥖 🫓 🥨 🥯 🥞 🧇 🧀 🍖
+            🍗 🥩 🥓 🍔 🍟 🍕 🌭 🥪 🌮 🌯 🫔 🥙 🧆 🥚 🍳 🥘 🍲 🫕 🥣 🥗 🍿 🧈 🧂 🥫
+            🍱 🍘 🍙 🍚 🍛 🍜 🍝 🍠 🍢 🍣 🍤 🍥 🥮 🍡 🥟 🥠 🥡 🦀 🦞 🦐 🦑 🦪 🍦 🍧
+            🍨 🍩 🍪 🎂 🍰 🧁 🥧 🍫 🍬 🍭 🍮 🍯 🍼 🥛 ☕ 🫖 🍵 🍶 🍾 🍷 🍸 🍹 🍺 🍻
+            🥂 🥃 🫗 🥤 🧋 🧃 🧉 🧊 🥢 🍽️ 🍴 🥄 🔪 🫙 🏺
+            """
         ),
-        EmojiCategory.TRAVEL to listOf(
-            EmojiItem("✈️", "airplane flight travel"),
-            EmojiItem("🚀", "rocket launch space"),
-            EmojiItem("🚗", "car drive road"),
-            EmojiItem("🚕", "taxi cab"),
-            EmojiItem("🚌", "bus transit"),
-            EmojiItem("🚆", "train rail"),
-            EmojiItem("🚲", "bicycle bike"),
-            EmojiItem("🛵", "scooter"),
-            EmojiItem("⛵", "sailboat sea"),
-            EmojiItem("🏠", "house home বাড়ি"),
-            EmojiItem("🏡", "home garden"),
-            EmojiItem("🏢", "office building work"),
-            EmojiItem("🏛️", "museum classic art"),
-            EmojiItem("🕌", "mosque"),
-            EmojiItem("🛕", "temple"),
-            EmojiItem("⛪", "church"),
-            EmojiItem("🌉", "bridge night"),
-            EmojiItem("🏔️", "mountain peak পাহাড়"),
-            EmojiItem("🏝️", "island beach"),
-            EmojiItem("🗺️", "world map"),
-            EmojiItem("🧭", "compass direction"),
-            EmojiItem("🌍", "earth world পৃথিবী"),
-            EmojiItem("🌏", "earth asia bangladesh")
+
+        EmojiCategory.TRAVEL to parseGrid(
+            """
+            🌍 🌎 🌏 🌐 🗺️ 🧭 🏔️ ⛰️ 🌋 🗻 🏕️ 🏖️ 🏜️ 🏝️ 🏞️ 🏟️ 🏛️ 🏗️ 🧱 🪨 🪵 🛖 🏘️ 🏚️
+            🏠 🏡 🏢 🏣 🏤 🏥 🏦 🏨 🏩 🏪 🏫 🏬 🏭 🏯 🏰 💒 🗼 🗽 ⛪ 🕌 🛕 🕍 ⛩️ 🕋
+            ⛲ ⛺ 🌁 🌃 🏙️ 🌄 🌅 🌆 🌇 🌉 ♨️ 🎠 🛝 🎡 🎢 💈 🎪 🚂 🚃 🚄 🚅 🚆 🚇 🚈
+            🚉 🚊 🚝 🚞 🚋 🚌 🚍 🚎 🚐 🚑 🚒 🚓 🚔 🚕 🚖 🚗 🚘 🚙 🛻 🚚 🚛 🚜 🏎️ 🏍️
+            🛵 🦽 🦼 🛺 🚲 🛴 🛹 🛼 🚏 🛣️ 🛤️ 🛢️ ⛽ 🛞 🚨 🚥 🚦 🛑 🚧 ⚓ 🛟 ⛵ 🛶 🚤
+            🛳️ ⛴️ 🛥️ 🚢 ✈️ 🛩️ 🛫 🛬 🪂 💺 🚁 🚟 🚠 🚡 🛰️ 🚀 🛸 🛎️ 🧳 ⌛ ⏳ ⌚ ⏰ ⏱️
+            ⏲️ 🕰️ 🕛 🕧 🕐 🕜 🕑 🕝 🕒 🕞 🕓 🕟 🕔 🕠 🕕 🕡 🕖 🕢 🕗 🕣 🕘 🕤 🕙 🕥
+            """
         ),
-        EmojiCategory.OBJECTS to listOf(
-            EmojiItem("🖋️", "fountain pen calligraphy art"),
-            EmojiItem("✏️", "pencil write"),
-            EmojiItem("🎨", "art palette painting classic"),
-            EmojiItem("🖼️", "framed picture artwork"),
-            EmojiItem("📜", "scroll parchment vintage"),
-            EmojiItem("📚", "books study read বই"),
-            EmojiItem("📖", "open book"),
-            EmojiItem("📝", "memo note write"),
-            EmojiItem("📋", "clipboard paste smart"),
-            EmojiItem("📌", "pushpin pin"),
-            EmojiItem("✂️", "scissors cut"),
-            EmojiItem("⌨️", "keyboard typing"),
-            EmojiItem("📱", "phone mobile"),
-            EmojiItem("💻", "laptop work"),
-            EmojiItem("🎧", "headphones audio"),
-            EmojiItem("🎵", "music song গান"),
-            EmojiItem("🎸", "guitar music"),
-            EmojiItem("📷", "camera photo ছবি"),
-            EmojiItem("🎬", "clapper movie"),
-            EmojiItem("🎮", "video game"),
-            EmojiItem("⚽", "football soccer"),
-            EmojiItem("🏏", "cricket"),
-            EmojiItem("🏆", "trophy winner"),
-            EmojiItem("🎁", "gift present"),
-            EmojiItem("⏰", "alarm clock time সময়"),
-            EmojiItem("⏳", "hourglass timer"),
-            EmojiItem("💡", "idea bulb light"),
-            EmojiItem("🔑", "key unlock"),
-            EmojiItem("🔒", "lock privacy safe"),
-            EmojiItem("🛡️", "shield secure privacy"),
-            EmojiItem("📦", "package box")
+
+        EmojiCategory.ACTIVITIES to parseGrid(
+            """
+            🎃 🎄 🎆 🎇 🧨 ✨ 🎈 🎉 🎊 🎋 🎍 🎎 🎏 🎐 🎑 🧧 🎀 🎁 🎗️ 🎟️ 🎫 🎖️ 🏆 🏅
+            🥇 🥈 🥉 ⚽ ⚾ 🥎 🏀 🏐 🏈 🏉 🎾 🥏 🎳 🏏 🏑 🏒 🥍 🏓 🏸 🥊 🥋 🥅 ⛳ ⛸️
+            🎣 🤿 🎽 🎿 🛷 🥌 🎯 🪀 🪁 🔫 🎱 🔮 🪄 🎮 🕹️ 🎰 🎲 🧩 🧸 🪅 🪩 🪆 ♠️ ♥️
+            ♦️ ♣️ ♟️ 🃏 🀄 🎴 🎭 🖼️ 🎨 🧵 🪡 🧶 🪢 🎼 🎵 🎶 🎙️ 🎚️ 🎛️ 🎤 🎧 📻 🎷 🪗
+            🎸 🎹 🎺 🎻 🪕 🥁 🪘 🪇 🪈 🎬 🎞️ 📽️ 🎥 📺 📷 📸 📹 📼 🕯️ 📖 📚 ✍️
+            """
         ),
-        EmojiCategory.SYMBOLS to listOf(
-            EmojiItem("🇧🇩", "bangladesh flag দেশ বাংলাদেশ"),
-            EmojiItem("🇺🇸", "usa flag"),
-            EmojiItem("🇬🇧", "uk flag"),
-            EmojiItem("🇮🇳", "india flag"),
-            EmojiItem("🇨🇦", "canada flag"),
-            EmojiItem("🇯🇵", "japan flag"),
-            EmojiItem("🇫🇷", "france flag"),
-            EmojiItem("🇩🇪", "germany flag"),
-            EmojiItem("🇵🇰", "pakistan flag"),
-            EmojiItem("🇸🇦", "saudi flag"),
-            EmojiItem("✅", "check done ok"),
-            EmojiItem("❌", "cross cancel stop"),
-            EmojiItem("⚠️", "warning alert"),
-            EmojiItem("❓", "question mark"),
-            EmojiItem("❗", "exclamation"),
-            EmojiItem("⚡", "fast lightning speed"),
-            EmojiItem("💯", "hundred perfect"),
-            EmojiItem("🔔", "bell notification"),
-            EmojiItem("🔕", "mute silent"),
-            EmojiItem("💬", "speech chat bubble"),
-            EmojiItem("💭", "thought bubble"),
-            EmojiItem("➡️", "arrow right"),
-            EmojiItem("⬅️", "arrow left"),
-            EmojiItem("⬆️", "arrow up"),
-            EmojiItem("⬇️", "arrow down"),
-            EmojiItem("🔄", "refresh repeat"),
-            EmojiItem("➕", "plus add"),
-            EmojiItem("➖", "minus"),
-            EmojiItem("♾️", "infinity"),
-            EmojiItem("©️", "copyright")
+
+        EmojiCategory.OBJECTS to parseGrid(
+            """
+            👓 🕶️ 🥽 🥼 🦺 👔 👕 👖 🧣 🧤 🧥 🧦 👗 👘 🥻 🩱 🩲 🩳 👙 👚 🪭 👛 👜 👝 🛍️
+            🎒 🩴 👞 👟 🥾 🥿 👠 👡 🩰 👢 🪮 👑 👒 🎩 🎓 🧢 🪖 ⛑️ 📿 💄 💍 💎 🔇 🔈 🔉
+            🔊 📢 📣 📯 🔔 🔕 📱 📲 ☎️ 📞 📟 📠 🔋 🪫 🔌 💻 🖥️ 🖨️ ⌨️ 🖱️ 🖲️ 💽 💾 💿
+            📀 🧮 🎥 🎞️ 📽️ 🎬 📺 📷 📸 📹 📼 🔍 🔎 🕯️ 💡 🔦 🏮 🪔 📔 📕 📖 📗 📘 📙
+            📚 📓 📒 📃 📜 📄 📰 🗞️ 📑 🔖 🏷️ 💰 🪙 💴 💵 💶 💷 💸 💳 🧾 💹 ✉️ 📧 📨
+            📩 📤 📥 📦 📫 📪 📬 📭 📮 🗳️ ✏️ ✒️ 🖋️ 🖊️ 🖌️ 🖍️ 📝 💼 📁 📂 🗂️ 📅 📆 🗒️
+            🗓️ 📇 📈 📉 📊 📋 📌 📍 📎 🖇️ 📏 📐 ✂️ 🗃️ 🗄️ 🗑️ 🔒 🔓 🔏 🔐 🔑 🗝️ 🔨 🪓
+            ⛏️ ⚒️ 🛠️ 🗡️ ⚔️ 💣 🪃 🏹 🛡️ 🪚 🔧  screwdriver 🔩 ⚙️ 🗜️ ⚖️ 🦯 🔗 ⛓️ 🪝 🧰 🧲
+            🪜 ⚗️ 🧪 🧫 🧬 🔬 🔭 📡 💉 🩸 💊 🩹 🩼 🩺 🩻 🚪 🛗 🪞 🪟 🛏️ 🛋️ 🪑 🚽 🪠 🚿
+            🛁 🪤 🪒 🧴 🧷 🧹 🧺 🧻 🪣 🧼 🫧 🪥 🧽 🧯 🛒 🚬 ⚰️ 🪦 ⚱️ 🧿 🪬 🗿 🪧 🪪
+            """.replace("screwdriver", "🪛")
+        ),
+
+        EmojiCategory.SYMBOLS to parseGrid(
+            """
+            ❤️‍🔥 ✨ ⚡ 🔥 💥 💫 🌟 ⭐ ✅ ☑️ ✔️ ❌ ❎ ➕ ➖ ➗ ✖️ ♾️ 💲 💱 ™️ ©️ ®️ 〰️
+            ➰ ➿ 🔚 🔙 🔛 🔝 🔜 ‼️ ⁉️ ❓ ❔ ❕ ❗ ⭕ 🛑 ⛔ 📛 🚫 💯 💢 ♨️ 🚷 🚯 🚳 🚱
+            🔞 📵 🚭 ⬆️ ↗️ ➡️ ↘️ ⬇️ ↙️ ⬅️ ↖️ ↕️ ↔️ ↩️ ↪️ ⤴️ ⤵️ 🔃 🔄 🔙 🔚 🔛 🔜 🔝
+            🛐 ⚛️ 🕉️ ✡️ ☸️ ☯️ ✝️ ☦️ ☪️ ☮️ 🕎 🔯 🪯 ♈ ♉ ♊ ♋ ♌ ♍ ♎ ♏ ♐ ♑ ♒ ♓
+            ⛎ 🔀 🔁 🔂 ▶️ ⏩ ⏭️ ⏯️ ◀️ ⏪ ⏮️ 🔼 ⏫ 🔽 ⏬ ⏸️ ⏹️ ⏺️ ⏏️ 🎦 🔅 🔆 📶 🛜
+            📳 📴 ♀️ ♂️ ⚧️ ✖️ ➕ ➖ ➗ 🟰 ♾️ 0️⃣ 1️⃣ 2️⃣ 3️⃣ 4️⃣ 5️⃣ 6️⃣ 7️⃣ 8️⃣ 9️⃣ 🔟
+            🔢 #️⃣ *️⃣ ⏏️ 🅰️ 🆎 🅱️ 🆑 🆒 🆓 ℹ️ 🆔 Ⓜ️ 🆕 🆖 🅾️ 🆗 🅿️ 🆘 🆙 🆚 🈁 🈂️ 🈷️
+            🔴 🟠 🟡 🟢 🔵 🟣 🟤 ⚫ ⚪ 🟥 🟧 🟨 🟩 🟦 🟪 🟫 ⬛ ⬜ ◼️ ◻️ ◾ ◽ ▪️ ▫️
+            🔶 🔷 🔸 🔹 🔺 🔻 💠 🔘 🔳 🔲 🏁 🚩 🎌 🏴 🏳️ 🏳️‍🌈 🏳️‍⚧️ 🏴‍☠️
+            🇧🇩 🇮🇳 🇵🇰 🇱🇰 🇳🇵 🇧🇹 🇲🇻 🇦🇫 🇺🇸 🇬🇧 🇨🇦 🇦🇺 🇳🇿 🇮🇪 🇩🇪 🇫🇷 🇮🇹 🇪🇸 🇵🇹 🇳🇱 🇧🇪 🇨🇭
+            🇦🇹 🇸🇪 🇳🇴 🇩🇰 🇫🇮 🇮🇸 🇵🇱 🇨🇿 🇬🇷 🇹🇷 🇸🇦 🇦🇪 🇶🇦 🇰🇼 🇴🇲 🇧🇭 🇪🇬 🇲🇦 🇲🇾 🇸🇬 🇮🇩 🇹🇭
+            🇻🇳 🇵🇭 🇯🇵 🇰🇷 🇨🇳 🇹🇼 🇭🇰 🇧🇷 🇲🇽 🇦🇷 🇨🇴 🇨🇱 🇵🇪 🇿🇦 🇳🇬 🇰🇪 🇺🇦 🇮🇱 🇵🇸 🇯🇴 🇱🇧 🇮🇶 🇮🇷
+            """
         )
     )
 
-    val allSearchable: List<EmojiItem> = byCategory.values.flatten()
-
-    fun search(query: String): List<EmojiItem> {
-        val q = query.trim().lowercase()
-        if (q.isEmpty()) return allSearchable.take(48)
-        return allSearchable.filter { it.keywords.lowercase().contains(q) || it.emoji.contains(q) }
-    }
+    val totalCount: Int = byCategory.values.sumOf { it.size }
 }

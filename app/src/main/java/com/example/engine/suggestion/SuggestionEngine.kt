@@ -1,5 +1,6 @@
 package com.example.engine.suggestion
 
+import com.example.core.model.AutocorrectLevel
 import com.example.core.model.KeyboardLanguage
 import com.example.core.model.SuggestionCandidate
 import com.example.engine.avro.AvroDictionary
@@ -48,7 +49,48 @@ class SuggestionEngine(
         "will" to listOf("be", "do", "send", "check"),
         "do" to listOf("you", "not", "it", "this"),
         "what" to listOf("is", "are", "do", "about"),
-        "where" to listOf("are", "is", "do", "you")
+        "where" to listOf("are", "is", "do", "you"),
+        "this" to listOf("is", "was", "will", "one"),
+        "that" to listOf("is", "was", "would", "sounds"),
+        "would" to listOf("you", "be", "like", "love"),
+        "could" to listOf("you", "be", "we", "not")
+    )
+
+    private val englishTrigrams: Map<String, List<String>> = mapOf(
+        "how are" to listOf("you", "things", "they", "you doing"),
+        "thank you" to listOf("so much", "very much", "for", "again"),
+        "good morning" to listOf("everyone", "friend", "my", "to"),
+        "i am" to listOf("doing", "here", "going", "ready", "fine"),
+        "on my" to listOf("way", "own", "phone", "mind"),
+        "let me" to listOf("know", "check", "see", "help"),
+        "looking forward" to listOf("to", "to hearing", "to seeing"),
+        "have a" to listOf("great", "good", "nice", "wonderful"),
+        "nice to" to listOf("meet you", "see you", "hear"),
+        "see you" to listOf("soon", "later", "tomorrow", "there"),
+        "what are" to listOf("you", "we", "they", "the"),
+        "where are" to listOf("you", "we", "they")
+    )
+
+    private val englishShorthands: Map<String, String> = mapOf(
+        "pls" to "please",
+        "plz" to "please",
+        "msg" to "message",
+        "tmrw" to "tomorrow",
+        "bday" to "birthday",
+        "prob" to "problem",
+        "congrats" to "congratulations",
+        "abt" to "about",
+        "bcz" to "because",
+        "bc" to "because",
+        "thx" to "thanks",
+        "ty" to "thank you",
+        "omw" to "on my way",
+        "idk" to "I don't know",
+        "rn" to "right now",
+        "wfh" to "work from home",
+        "asap" to "ASAP",
+        "fyi" to "FYI",
+        "tbh" to "to be honest"
     )
 
     private val banglaBigrams: Map<String, List<String>> = mapOf(
@@ -66,6 +108,15 @@ class SuggestionEngine(
         "আসসালামু" to listOf("আলাইকুম"),
         "অনেক" to listOf("ধন্যবাদ", "সুন্দর", "ভালো", "দিন"),
         "খুব" to listOf("সুন্দর", "ভালো", "খুশি", "দরকার")
+    )
+
+    private val banglaTrigrams: Map<String, List<String>> = mapOf(
+        "তুমি কেমন" to listOf("আছো", "আছো?"),
+        "আপনি কেমন" to listOf("আছেন", "আছেন?"),
+        "আমি ভালো" to listOf("আছি", "বাসি"),
+        "আমার সোনার" to listOf("বাংলা"),
+        "অনেক অনেক" to listOf("ধন্যবাদ", "ভালোবাসা"),
+        "শুভ জন্মদিন" to listOf("বন্ধু", "ভাই", "আপু")
     )
 
     private val emojiTriggers: Map<String, String> = mapOf(
@@ -97,7 +148,11 @@ class SuggestionEngine(
         "sad" to "😢",
         "sorry" to "😔",
         "ok" to "👌",
-        "great" to "👏"
+        "great" to "👏",
+        "party" to "🥳",
+        "music" to "🎵",
+        "star" to "⭐",
+        "heart" to "❤️"
     )
 
     private val defaultEnglishStarters = listOf("I", "Hello", "Thanks", "Good morning")
@@ -109,34 +164,47 @@ class SuggestionEngine(
         previousWord: String,
         personalWords: List<String>,
         autocorrectEnabled: Boolean,
-        nextWordEnabled: Boolean
+        nextWordEnabled: Boolean,
+        previousTwoWords: String = "",
+        autocorrectLevel: AutocorrectLevel = if (autocorrectEnabled) AutocorrectLevel.MODERATE else AutocorrectLevel.OFF,
+        spellCheckEnabled: Boolean = true,
+        emojiSuggestionsEnabled: Boolean = true
     ): List<SuggestionCandidate> {
         return when (language) {
             KeyboardLanguage.ENGLISH -> suggestEnglish(
                 composing = composingWord,
                 previousWord = previousWord,
+                previousTwoWords = previousTwoWords,
                 personalWords = personalWords,
-                autocorrectEnabled = autocorrectEnabled,
+                autocorrectEnabled = autocorrectEnabled && autocorrectLevel != AutocorrectLevel.OFF,
+                autocorrectLevel = autocorrectLevel,
+                spellCheckEnabled = spellCheckEnabled,
+                emojiSuggestionsEnabled = emojiSuggestionsEnabled,
                 nextWordEnabled = nextWordEnabled
             )
             KeyboardLanguage.BANGLA_AVRO -> suggestBanglaAvro(
                 romanComposing = composingWord,
                 previousWord = previousWord,
+                previousTwoWords = previousTwoWords,
                 personalWords = personalWords,
+                spellCheckEnabled = spellCheckEnabled,
+                emojiSuggestionsEnabled = emojiSuggestionsEnabled,
                 nextWordEnabled = nextWordEnabled
             )
         }
     }
 
     /**
-     * Automatically corrects high-confidence English spelling mistakes when Space/Punctuation is tapped.
+     * Automatically corrects English spelling mistakes when Space/Punctuation is tapped,
+     * honoring the user's selected [autocorrectLevel].
      */
     fun autoCorrectEnglishWord(
         word: String,
         autocorrectEnabled: Boolean,
-        personalWords: List<String> = emptyList()
+        personalWords: List<String> = emptyList(),
+        autocorrectLevel: AutocorrectLevel = if (autocorrectEnabled) AutocorrectLevel.MODERATE else AutocorrectLevel.OFF
     ): String {
-        if (!autocorrectEnabled || word.length < 2) return word
+        if (!autocorrectEnabled || autocorrectLevel == AutocorrectLevel.OFF || word.length < 2) return word
         val lower = word.lowercase()
 
         // Never override exact valid lexicon or learned personal words
@@ -148,10 +216,10 @@ class SuggestionEngine(
             if (fixed != lower) return matchCapitalization(word, fixed)
         }
 
-        // 2. High-confidence Damerau-Levenshtein + QWERTY proximity match for words of length >= 3
+        // 2. High-confidence Damerau-Levenshtein + QWERTY proximity match scaled by AutocorrectLevel
         if (lower.length >= 3) {
             val best = findTopEnglishCorrections(lower, limit = 1).firstOrNull()
-            if (best != null && best.score <= 1.25f) {
+            if (best != null && best.score <= autocorrectLevel.maxAutoFixScore) {
                 return matchCapitalization(word, best.word)
             }
         }
@@ -161,14 +229,22 @@ class SuggestionEngine(
     private fun suggestEnglish(
         composing: String,
         previousWord: String,
+        previousTwoWords: String,
         personalWords: List<String>,
         autocorrectEnabled: Boolean,
+        autocorrectLevel: AutocorrectLevel,
+        spellCheckEnabled: Boolean,
+        emojiSuggestionsEnabled: Boolean,
         nextWordEnabled: Boolean
     ): List<SuggestionCandidate> {
+        val prevTwoKey = previousTwoWords.trim().lowercase()
+        val prevKey = previousWord.trim().lowercase()
+
         if (composing.isBlank()) {
             if (!nextWordEnabled) return emptyList()
-            val prevKey = previousWord.trim().lowercase()
-            val predictions = englishBigrams[prevKey] ?: defaultEnglishStarters
+            val predictions = englishTrigrams[prevTwoKey]
+                ?: englishBigrams[prevKey]
+                ?: defaultEnglishStarters
             return predictions.take(4).mapIndexed { index, text ->
                 SuggestionCandidate(text = text, isPrimary = index == 0)
             }
@@ -180,42 +256,59 @@ class SuggestionEngine(
             personalWords.any { it.equals(composing, ignoreCase = true) }
 
         // 1. Direct typo/contraction correction takes top slot if unknown word
-        if (autocorrectEnabled) {
+        if (autocorrectEnabled || spellCheckEnabled) {
             EnglishLexicon.directCorrections[lower]?.let { fixed ->
                 if (!fixed.equals(composing, ignoreCase = true)) {
                     val cased = matchCapitalization(composing, fixed)
                     results[cased.lowercase()] = SuggestionCandidate(
                         text = cased,
-                        isPrimary = true,
+                        isPrimary = autocorrectEnabled,
                         isCorrection = true
                     )
                 }
             }
         }
 
-        // 2. If typed word is NOT a known dictionary word and >= 3 chars, promote best spell-check match!
-        val fuzzyMatches = if (autocorrectEnabled && !isExactKnownWord && lower.length >= 3) {
+        // 1b. Smart shorthand expansion (offered cleanly as a suggestion without forcing override)
+        englishShorthands[lower]?.let { expanded ->
+            val cased = matchCapitalization(composing, expanded)
+            results.putIfAbsent(cased.lowercase(), SuggestionCandidate(text = cased, isPrimary = false))
+        }
+
+        // 2. Context-boosted completions: if previous words strongly predict a word starting with `lower`, promote it!
+        val contextPool = (englishTrigrams[prevTwoKey].orEmpty() + englishBigrams[prevKey].orEmpty())
+        contextPool
+            .filter { it.startsWith(lower, ignoreCase = true) && !it.equals(composing, ignoreCase = true) }
+            .take(2)
+            .forEach { predicted ->
+                val cased = matchCapitalization(composing, predicted)
+                results.putIfAbsent(cased.lowercase(), SuggestionCandidate(text = cased, isPrimary = results.isEmpty()))
+            }
+
+        // 3. If typed word is NOT a known dictionary word and >= 3 chars, find spell-check matches
+        val fuzzyMatches = if ((autocorrectEnabled || spellCheckEnabled) && !isExactKnownWord && lower.length >= 3) {
             findTopEnglishCorrections(lower, limit = 3)
         } else {
             emptyList()
         }
 
-        if (results.isEmpty() && fuzzyMatches.isNotEmpty() && fuzzyMatches.first().score <= 1.35f) {
+        val autoThreshold = if (autocorrectEnabled) autocorrectLevel.maxAutoFixScore else 1.25f
+        if (results.isEmpty() && fuzzyMatches.isNotEmpty() && fuzzyMatches.first().score <= autoThreshold) {
             val topFix = matchCapitalization(composing, fuzzyMatches.first().word)
             results[topFix.lowercase()] = SuggestionCandidate(
                 text = topFix,
-                isPrimary = true,
+                isPrimary = autocorrectEnabled,
                 isCorrection = true
             )
         }
 
-        // 3. Exact typed word (always accessible so user can keep custom names/slang)
+        // 4. Exact typed word (always accessible so user can keep custom names/slang)
         results.putIfAbsent(
             lower,
             SuggestionCandidate(text = composing, isPrimary = results.isEmpty())
         )
 
-        // 4. Personal dictionary prefix completions
+        // 5. Personal dictionary prefix completions
         personalWords
             .filter { it.startsWith(lower, ignoreCase = true) && !it.equals(composing, ignoreCase = true) }
             .take(2)
@@ -224,7 +317,7 @@ class SuggestionEngine(
                 results.putIfAbsent(cased.lowercase(), SuggestionCandidate(text = cased))
             }
 
-        // 5. Frequency-ranked lexicon prefix completions
+        // 6. Frequency-ranked lexicon prefix completions
         EnglishLexicon.rankedWords
             .asSequence()
             .filter { it.startsWith(lower, ignoreCase = true) && !it.equals(composing, ignoreCase = true) }
@@ -234,7 +327,7 @@ class SuggestionEngine(
                 results.putIfAbsent(cased.lowercase(), SuggestionCandidate(text = cased))
             }
 
-        // 6. Remaining fuzzy spelling suggestions
+        // 7. Remaining fuzzy spelling suggestions
         fuzzyMatches.forEach { match ->
             val cased = matchCapitalization(composing, match.word)
             results.putIfAbsent(
@@ -243,10 +336,12 @@ class SuggestionEngine(
             )
         }
 
-        // 7. Contextual emoji trigger
-        val triggerWord = results.values.firstOrNull()?.text?.lowercase() ?: lower
-        emojiTriggers[triggerWord]?.let { emoji ->
-            results.putIfAbsent(emoji, SuggestionCandidate(text = emoji, isEmoji = true))
+        // 8. Contextual emoji trigger
+        if (emojiSuggestionsEnabled) {
+            val triggerWord = results.values.firstOrNull()?.text?.lowercase() ?: lower
+            emojiTriggers[triggerWord]?.let { emoji ->
+                results.putIfAbsent(emoji, SuggestionCandidate(text = emoji, isEmoji = true))
+            }
         }
 
         return results.values.take(5)
@@ -255,13 +350,19 @@ class SuggestionEngine(
     private fun suggestBanglaAvro(
         romanComposing: String,
         previousWord: String,
+        previousTwoWords: String,
         personalWords: List<String>,
+        spellCheckEnabled: Boolean,
+        emojiSuggestionsEnabled: Boolean,
         nextWordEnabled: Boolean
     ): List<SuggestionCandidate> {
         if (romanComposing.isBlank()) {
             if (!nextWordEnabled) return emptyList()
+            val prevTwoKey = previousTwoWords.trim()
             val prevKey = previousWord.trim()
-            val predictions = banglaBigrams[prevKey] ?: defaultBanglaStarters
+            val predictions = banglaTrigrams[prevTwoKey]
+                ?: banglaBigrams[prevKey]
+                ?: defaultBanglaStarters
             return predictions.take(4).mapIndexed { index, text ->
                 SuggestionCandidate(text = text, isPrimary = index == 0)
             }
@@ -271,9 +372,9 @@ class SuggestionEngine(
         val results = LinkedHashMap<String, SuggestionCandidate>()
         val lower = romanComposing.lowercase()
 
-        // If exact dictionary match doesn't exist, check close fuzzy Avro Roman keys (e.g. "bhalobasi" -> "ভালোবাসি")
+        // If exact dictionary match doesn't exist, check close fuzzy Avro Roman keys
         val exactInDict = AvroDictionary.exactWords.containsKey(lower)
-        val fuzzyBangla = if (!exactInDict && lower.length >= 3) {
+        val fuzzyBangla = if (spellCheckEnabled && !exactInDict && lower.length >= 3) {
             findFuzzyBanglaAvroMatches(lower, limit = 2)
         } else {
             emptyList()
@@ -288,7 +389,7 @@ class SuggestionEngine(
             )
         }
 
-        // 2. Fuzzy phonetic spelling suggestions (e.g., missing 'h' or transposed letter in Roman)
+        // 2. Fuzzy phonetic spelling suggestions
         fuzzyBangla.forEach { bn ->
             results.putIfAbsent(bn, SuggestionCandidate(text = bn, isCorrection = true))
         }
@@ -312,8 +413,10 @@ class SuggestionEngine(
             }
 
         // 6. Contextual emoji chip
-        emojiTriggers[avro.primary]?.let { emoji ->
-            results.putIfAbsent(emoji, SuggestionCandidate(text = emoji, isEmoji = true))
+        if (emojiSuggestionsEnabled) {
+            emojiTriggers[avro.primary]?.let { emoji ->
+                results.putIfAbsent(emoji, SuggestionCandidate(text = emoji, isEmoji = true))
+            }
         }
 
         return results.values.take(5)

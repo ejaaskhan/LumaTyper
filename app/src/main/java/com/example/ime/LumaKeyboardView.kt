@@ -16,12 +16,12 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentPasteGo
 import androidx.compose.material.icons.filled.EmojiEmotions
+import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.KeyboardCapslock
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Mic
@@ -106,7 +107,10 @@ import com.example.ui.theme.BodySansFamily
 import com.example.ui.theme.KeyboardThemeManager
 import com.example.ui.theme.KeyboardThemePalette
 import com.example.ui.theme.MonoCodeFamily
+import androidx.compose.runtime.mutableLongStateOf
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * Complete Jetpack Compose keyboard view shared by [LumaTyperImeService] and
@@ -136,6 +140,7 @@ fun LumaKeyboardView(
     onShortcutCut: () -> Unit,
     onShortcutCopy: () -> Unit,
     onShortcutPaste: () -> Unit,
+    onShortcutInstantPaste: () -> Unit,
     onBackspace: () -> Unit,
     onShiftTap: () -> Unit,
     onShiftDoubleTap: () -> Unit,
@@ -160,6 +165,7 @@ fun LumaKeyboardView(
     onStopSmartPaste: () -> Unit,
     onRestartSmartPaste: () -> Unit,
     onSelectHistoryItem: (ClipboardHistoryEntity) -> Unit,
+    onQuickPasteText: (text: String, forceInstant: Boolean) -> Unit,
     onTogglePinHistory: (ClipboardHistoryEntity) -> Unit,
     onDeleteHistoryItem: (Long) -> Unit,
     onEmojiSelected: (String) -> Unit,
@@ -181,6 +187,7 @@ fun LumaKeyboardView(
     val keyCornerDp = settings.keyCornerRadiusDp.dp
     val showBorders = settings.showKeyBorders
     val showHints = settings.showSubKeyHints
+    val longPressMs = settings.longPressDelayMs.toLong()
 
     val oneHandedModifier = when (settings.oneHandedMode) {
         OneHandedMode.OFF -> Modifier.fillMaxWidth()
@@ -213,7 +220,7 @@ fun LumaKeyboardView(
                         palette = palette,
                         language = settings.language,
                         composingDisplay = composingDisplay,
-                        suggestions = suggestions,
+                        suggestions = if (settings.showSuggestionStrip) suggestions else emptyList(),
                         headerStatusMessage = headerStatusMessage,
                         isSensitiveField = isSensitiveField,
                         smartPasteState = smartPasteState,
@@ -313,6 +320,7 @@ fun LumaKeyboardView(
                             clipboardHistory = clipboardHistory,
                             historyEnabled = settings.clipboardHistoryEnabled,
                             onSelectHistoryItem = onSelectHistoryItem,
+                            onQuickPasteText = onQuickPasteText,
                             onTogglePinHistory = onTogglePinHistory,
                             onDeleteHistoryItem = onDeleteHistoryItem,
                             onStartSmartPaste = onStartSmartPaste,
@@ -376,12 +384,25 @@ fun LumaKeyboardView(
                                             cornerRadius = keyCornerDp,
                                             showBorder = showBorders,
                                             animate = animate,
+                                            longPressDelayMs = longPressMs,
                                             onTap = {
                                                 activeLongPressOptions = emptyList()
                                                 onCharacterKey(spec.primary)
                                             },
-                                            onLongPress = if (spec.longPressOptions.isNotEmpty()) {
+                                            onInstantLongPress = if (spec.longPressOptions.size == 1) {
+                                                {
+                                                    activeLongPressOptions = emptyList()
+                                                    onLongPressCharacter(spec.longPressOptions.first())
+                                                }
+                                            } else null,
+                                            onLongPressShowOptions = if (spec.longPressOptions.size > 1) {
                                                 { activeLongPressOptions = spec.longPressOptions }
+                                            } else null,
+                                            onQuickLongPressCommit = if (spec.longPressOptions.size > 1) {
+                                                {
+                                                    activeLongPressOptions = emptyList()
+                                                    onLongPressCharacter(spec.longPressOptions.first())
+                                                }
                                             } else null,
                                             modifier = Modifier.weight(1f)
                                         )
@@ -406,6 +427,8 @@ fun LumaKeyboardView(
                                             } else {
                                                 spec.hint
                                             }
+                                            val instantSingle = spec.longPressOptions.size == 1
+                                            val multiOptions = spec.longPressOptions.size > 1
                                             LumaKeyCap(
                                                 label = display,
                                                 subHint = hintText,
@@ -415,12 +438,25 @@ fun LumaKeyboardView(
                                                 cornerRadius = keyCornerDp,
                                                 showBorder = showBorders,
                                                 animate = animate,
+                                                longPressDelayMs = longPressMs,
                                                 onTap = {
                                                     activeLongPressOptions = emptyList()
                                                     onCharacterKey(display)
                                                 },
-                                                onLongPress = if (spec.longPressOptions.isNotEmpty()) {
+                                                onInstantLongPress = if (instantSingle) {
+                                                    {
+                                                        activeLongPressOptions = emptyList()
+                                                        onLongPressCharacter(spec.longPressOptions.first())
+                                                    }
+                                                } else null,
+                                                onLongPressShowOptions = if (multiOptions) {
                                                     { activeLongPressOptions = spec.longPressOptions }
+                                                } else null,
+                                                onQuickLongPressCommit = if (multiOptions) {
+                                                    {
+                                                        activeLongPressOptions = emptyList()
+                                                        onLongPressCharacter(spec.longPressOptions.first())
+                                                    }
                                                 } else null,
                                                 modifier = Modifier.weight(1f)
                                             )
@@ -436,6 +472,8 @@ fun LumaKeyboardView(
                                     ) {
                                         rows[1].forEach { spec ->
                                             val display = applyShiftLabel(spec.primary, shiftState)
+                                            val instantSingle = spec.longPressOptions.size == 1
+                                            val multiOptions = spec.longPressOptions.size > 1
                                             LumaKeyCap(
                                                 label = display,
                                                 subHint = if (showHints) spec.hint else null,
@@ -445,19 +483,32 @@ fun LumaKeyboardView(
                                                 cornerRadius = keyCornerDp,
                                                 showBorder = showBorders,
                                                 animate = animate,
+                                                longPressDelayMs = longPressMs,
                                                 onTap = {
                                                     activeLongPressOptions = emptyList()
                                                     onCharacterKey(display)
                                                 },
-                                                onLongPress = if (spec.longPressOptions.isNotEmpty()) {
+                                                onInstantLongPress = if (instantSingle) {
+                                                    {
+                                                        activeLongPressOptions = emptyList()
+                                                        onLongPressCharacter(spec.longPressOptions.first())
+                                                    }
+                                                } else null,
+                                                onLongPressShowOptions = if (multiOptions) {
                                                     { activeLongPressOptions = spec.longPressOptions }
+                                                } else null,
+                                                onQuickLongPressCommit = if (multiOptions) {
+                                                    {
+                                                        activeLongPressOptions = emptyList()
+                                                        onLongPressCharacter(spec.longPressOptions.first())
+                                                    }
                                                 } else null,
                                                 modifier = Modifier.weight(1f)
                                             )
                                         }
                                     }
 
-                                    // Row 3 (Shift + 7 keys with X/C/V Cut/Copy/Paste long-press + Backspace)
+                                    // Row 3 (Zero-Latency Shift + 7 keys with X/C/V/B shortcuts + Backspace)
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -481,6 +532,40 @@ fun LumaKeyboardView(
                                                 useShortcut -> spec.shortcutHint
                                                 else -> spec.hint
                                             }
+                                            val shortcutHandler: (() -> Unit)? = when {
+                                                useShortcut && spec.shortcutAction == KeyShortcutAction.CUT -> {
+                                                    {
+                                                        activeLongPressOptions = emptyList()
+                                                        onShortcutCut()
+                                                    }
+                                                }
+                                                useShortcut && spec.shortcutAction == KeyShortcutAction.COPY -> {
+                                                    {
+                                                        activeLongPressOptions = emptyList()
+                                                        onShortcutCopy()
+                                                    }
+                                                }
+                                                useShortcut && spec.shortcutAction == KeyShortcutAction.PASTE -> {
+                                                    {
+                                                        activeLongPressOptions = emptyList()
+                                                        onShortcutPaste()
+                                                    }
+                                                }
+                                                useShortcut && spec.shortcutAction == KeyShortcutAction.INSTANT_PASTE -> {
+                                                    {
+                                                        activeLongPressOptions = emptyList()
+                                                        onShortcutInstantPaste()
+                                                    }
+                                                }
+                                                spec.longPressOptions.size == 1 -> {
+                                                    {
+                                                        activeLongPressOptions = emptyList()
+                                                        onLongPressCharacter(spec.longPressOptions.first())
+                                                    }
+                                                }
+                                                else -> null
+                                            }
+                                            val multiOptions = !useShortcut && spec.longPressOptions.size > 1
                                             LumaKeyCap(
                                                 label = display,
                                                 subHint = hintText,
@@ -490,34 +575,21 @@ fun LumaKeyboardView(
                                                 cornerRadius = keyCornerDp,
                                                 showBorder = showBorders,
                                                 animate = animate,
+                                                longPressDelayMs = longPressMs,
                                                 onTap = {
                                                     activeLongPressOptions = emptyList()
                                                     onCharacterKey(display)
                                                 },
-                                                onLongPress = when {
-                                                    useShortcut && spec.shortcutAction == KeyShortcutAction.CUT -> {
-                                                        {
-                                                            activeLongPressOptions = emptyList()
-                                                            onShortcutCut()
-                                                        }
+                                                onInstantLongPress = shortcutHandler,
+                                                onLongPressShowOptions = if (multiOptions) {
+                                                    { activeLongPressOptions = spec.longPressOptions }
+                                                } else null,
+                                                onQuickLongPressCommit = if (multiOptions) {
+                                                    {
+                                                        activeLongPressOptions = emptyList()
+                                                        onLongPressCharacter(spec.longPressOptions.first())
                                                     }
-                                                    useShortcut && spec.shortcutAction == KeyShortcutAction.COPY -> {
-                                                        {
-                                                            activeLongPressOptions = emptyList()
-                                                            onShortcutCopy()
-                                                        }
-                                                    }
-                                                    useShortcut && spec.shortcutAction == KeyShortcutAction.PASTE -> {
-                                                        {
-                                                            activeLongPressOptions = emptyList()
-                                                            onShortcutPaste()
-                                                        }
-                                                    }
-                                                    spec.longPressOptions.isNotEmpty() -> {
-                                                        { activeLongPressOptions = spec.longPressOptions }
-                                                    }
-                                                    else -> null
-                                                },
+                                                } else null,
                                                 modifier = Modifier
                                                     .weight(1f)
                                                     .testTag("key_${spec.primary}")
@@ -561,6 +633,7 @@ fun LumaKeyboardView(
                                                 )
                                             }
                                             row.forEach { spec ->
+                                                val multi = spec.longPressOptions.size > 1
                                                 LumaKeyCap(
                                                     label = spec.primary,
                                                     subHint = null,
@@ -570,12 +643,25 @@ fun LumaKeyboardView(
                                                     cornerRadius = keyCornerDp,
                                                     showBorder = showBorders,
                                                     animate = animate,
+                                                    longPressDelayMs = longPressMs,
                                                     onTap = {
                                                         activeLongPressOptions = emptyList()
                                                         onCharacterKey(spec.primary)
                                                     },
-                                                    onLongPress = if (spec.longPressOptions.isNotEmpty()) {
+                                                    onInstantLongPress = if (spec.longPressOptions.size == 1) {
+                                                        {
+                                                            activeLongPressOptions = emptyList()
+                                                            onLongPressCharacter(spec.longPressOptions.first())
+                                                        }
+                                                    } else null,
+                                                    onLongPressShowOptions = if (multi) {
                                                         { activeLongPressOptions = spec.longPressOptions }
+                                                    } else null,
+                                                    onQuickLongPressCommit = if (multi) {
+                                                        {
+                                                            activeLongPressOptions = emptyList()
+                                                            onLongPressCharacter(spec.longPressOptions.first())
+                                                        }
                                                     } else null,
                                                     modifier = Modifier.weight(1f)
                                                 )
@@ -620,7 +706,7 @@ fun LumaKeyboardView(
                                         .testTag("symbols_toggle_key")
                                 )
 
-                                // Dedicated Comma (,) Button
+                                // Dedicated Comma (,) Button with instant ';' long-press
                                 LumaKeyCap(
                                     label = ",",
                                     subHint = if (showHints) ";" else null,
@@ -630,12 +716,18 @@ fun LumaKeyboardView(
                                     cornerRadius = keyCornerDp,
                                     showBorder = showBorders,
                                     animate = animate,
+                                    longPressDelayMs = longPressMs,
                                     onTap = {
                                         activeLongPressOptions = emptyList()
                                         onCharacterKey(",")
                                     },
-                                    onLongPress = {
+                                    onInstantLongPress = null,
+                                    onLongPressShowOptions = {
                                         activeLongPressOptions = KeyboardLayouts.commaLongPressOptions
+                                    },
+                                    onQuickLongPressCommit = {
+                                        activeLongPressOptions = emptyList()
+                                        onLongPressCharacter(";")
                                     },
                                     modifier = Modifier
                                         .weight(0.95f)
@@ -681,16 +773,22 @@ fun LumaKeyboardView(
                                     cornerRadius = keyCornerDp,
                                     showBorder = showBorders,
                                     animate = animate,
+                                    longPressDelayMs = longPressMs,
                                     onTap = {
                                         activeLongPressOptions = emptyList()
                                         onCharacterKey(periodLabel)
                                     },
-                                    onLongPress = {
+                                    onInstantLongPress = null,
+                                    onLongPressShowOptions = {
                                         activeLongPressOptions = if (settings.language == KeyboardLanguage.BANGLA_AVRO) {
                                             KeyboardLayouts.punctuationLongPressBangla
                                         } else {
                                             KeyboardLayouts.punctuationLongPressEnglish
                                         }
+                                    },
+                                    onQuickLongPressCommit = {
+                                        activeLongPressOptions = emptyList()
+                                        onLongPressCharacter("?")
                                     },
                                     modifier = Modifier
                                         .weight(0.95f)
@@ -809,14 +907,36 @@ private fun MinimalKeyboardHeader(
                     Column(modifier = Modifier.weight(1f)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = if (smartPasteState.status == SmartPasteStatus.PAUSED) "Paused" else "Smart Pasting",
-                                color = palette.chipText,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                if (smartPasteState.physicalKeyboardMode) {
+                                    Icon(
+                                        imageVector = Icons.Default.Keyboard,
+                                        contentDescription = "Physical keyboard mode",
+                                        tint = palette.accent,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                }
+                                Text(
+                                    text = when {
+                                        smartPasteState.status == SmartPasteStatus.PAUSED -> "Paused"
+                                        smartPasteState.targetAppName.isNotBlank() ->
+                                            "Smart Pasting → ${smartPasteState.targetAppName}"
+                                        else -> "Smart Pasting"
+                                    },
+                                    color = palette.chipText,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                             Text(
                                 text = "${smartPasteState.charsDone}/${smartPasteState.totalChars}",
                                 color = palette.accent,
@@ -1056,7 +1176,13 @@ private fun MinimalKeyboardHeader(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+/**
+ * Low-latency keycap with instant symbol & shortcut long-press (~185ms default vs Android's 450ms).
+ * - Single-action keys (shortcuts X/C/V/B or single symbol hints like 1, $, %, &) trigger immediately
+ *   at [longPressDelayMs] without requiring a second tap.
+ * - Multi-variant keys (e.g. a -> @/á/à) open the variant bar at [longPressDelayMs]; releasing quickly
+ *   auto-commits the primary hint symbol immediately, while holding slightly longer keeps variants open.
+ */
 @Composable
 private fun LumaKeyCap(
     label: String,
@@ -1067,12 +1193,20 @@ private fun LumaKeyCap(
     cornerRadius: Dp,
     showBorder: Boolean,
     animate: Boolean,
+    longPressDelayMs: Long,
     onTap: () -> Unit,
-    onLongPress: (() -> Unit)?,
+    onInstantLongPress: (() -> Unit)?,
+    onLongPressShowOptions: (() -> Unit)?,
+    onQuickLongPressCommit: (() -> Unit)?,
     modifier: Modifier = Modifier
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
+    var pressed by remember { mutableStateOf(false) }
+    val latestOnTap by rememberUpdatedState(onTap)
+    val latestOnInstantLongPress by rememberUpdatedState(onInstantLongPress)
+    val latestOnLongPressShowOptions by rememberUpdatedState(onLongPressShowOptions)
+    val latestOnQuickLongPressCommit by rememberUpdatedState(onQuickLongPressCommit)
+    val latestDelayMs by rememberUpdatedState(longPressDelayMs)
+
     val scale by animateFloatAsState(
         targetValue = if (pressed && animate) 0.93f else 1f,
         animationSpec = spring(stiffness = Spring.StiffnessHigh),
@@ -1098,12 +1232,49 @@ private fun LumaKeyCap(
                     Modifier
                 }
             )
-            .combinedClickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onTap,
-                onLongClick = onLongPress
-            ),
+            .pointerInput(Unit) {
+                coroutineScope {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        pressed = true
+                        val downTime = System.currentTimeMillis()
+                        var longPressTriggered = false
+                        var instantFired = false
+
+                        val hasLongPress = latestOnInstantLongPress != null || latestOnLongPressShowOptions != null
+                        val timerJob = if (hasLongPress) {
+                            launch {
+                                delay(latestDelayMs)
+                                longPressTriggered = true
+                                val instantAction = latestOnInstantLongPress
+                                if (instantAction != null) {
+                                    instantFired = true
+                                    instantAction()
+                                } else {
+                                    latestOnLongPressShowOptions?.invoke()
+                                }
+                            }
+                        } else null
+
+                        val up = waitForUpOrCancellation()
+                        timerJob?.cancel()
+                        pressed = false
+
+                        if (up != null) {
+                            if (!longPressTriggered) {
+                                latestOnTap()
+                            } else if (!instantFired) {
+                                val heldMs = System.currentTimeMillis() - downTime
+                                // Quick hold-release commits the primary hint symbol immediately!
+                                // Longer hold keeps the alternate accent bar open for selection.
+                                if (heldMs <= latestDelayMs + 340L) {
+                                    latestOnQuickLongPressCommit?.invoke()
+                                }
+                            }
+                        }
+                    }
+                }
+            },
         contentAlignment = Alignment.Center
     ) {
         if (subHint != null) {
@@ -1127,7 +1298,10 @@ private fun LumaKeyCap(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+/**
+ * Zero-latency Shift key: fires immediately on touch DOWN (0ms wait — no 300ms double-tap pause!).
+ * A second rapid press within 320ms (or holding Shift for 260ms) smoothly engages Caps Lock.
+ */
 @Composable
 private fun ShiftKeyCap(
     shiftState: ShiftState,
@@ -1139,8 +1313,18 @@ private fun ShiftKeyCap(
     onDoubleTap: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var pressed by remember { mutableStateOf(false) }
+    var lastDownMs by remember { mutableLongStateOf(0L) }
+    val latestShiftState by rememberUpdatedState(shiftState)
+    val latestOnTap by rememberUpdatedState(onTap)
+    val latestOnDoubleTap by rememberUpdatedState(onDoubleTap)
+
     val active = shiftState != ShiftState.OFF
-    val bg = if (active) palette.actionKeySurface else palette.specialKeySurface
+    val bg = when {
+        active -> palette.actionKeySurface
+        pressed -> palette.keyPressedSurface
+        else -> palette.specialKeySurface
+    }
     val fg = if (active) palette.actionKeyContent else palette.chipText
     val shape = RoundedCornerShape(cornerRadius)
 
@@ -1150,10 +1334,35 @@ private fun ShiftKeyCap(
             .clip(shape)
             .background(bg)
             .then(if (showBorder) Modifier.border(0.75.dp, palette.keyBorder, shape) else Modifier)
-            .combinedClickable(
-                onClick = onTap,
-                onDoubleClick = onDoubleTap
-            )
+            .pointerInput(Unit) {
+                coroutineScope {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        pressed = true
+                        val now = System.currentTimeMillis()
+                        val isRapidSecondTap = (now - lastDownMs) <= 320L && latestShiftState == ShiftState.SINGLE
+                        lastDownMs = now
+
+                        if (isRapidSecondTap) {
+                            latestOnDoubleTap()
+                        } else {
+                            latestOnTap()
+                        }
+
+                        // Holding Shift for 260ms also locks Caps Lock cleanly
+                        val capsJob = launch {
+                            delay(260L)
+                            if (latestShiftState != ShiftState.CAPS_LOCK) {
+                                latestOnDoubleTap()
+                            }
+                        }
+
+                        waitForUpOrCancellation()
+                        capsJob.cancel()
+                        pressed = false
+                    }
+                }
+            }
             .testTag("shift_key"),
         contentAlignment = Alignment.Center
     ) {

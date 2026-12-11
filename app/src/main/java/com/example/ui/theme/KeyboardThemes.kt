@@ -153,6 +153,98 @@ object KeyboardThemeManager {
                 isDark = true
             )
 
+            KeyboardThemeType.AMOLED_BLACK -> KeyboardThemePalette(
+                type = KeyboardThemeType.AMOLED_BLACK,
+                backgroundGradient = Brush.verticalGradient(
+                    listOf(Color(0xFF000000), Color(0xFF000000))
+                ),
+                backdropScrim = Color.Transparent,
+                toolbarSurface = Color(0xFF000000),
+                keySurface = Color(0xFF0C0D10),
+                keyPressedSurface = Color(0xFF22252E),
+                specialKeySurface = Color(0xFF060709),
+                actionKeySurface = Color(0xFFE8C15A),
+                actionKeyContent = Color(0xFF000000),
+                keyText = Color(0xFFF8F9FA),
+                keySubText = Color(0xFF8A919E),
+                keyBorder = Color(0xFF252932),
+                keyHighlight = Color(0xFF2E333E),
+                accent = Color(0xFFE8C15A),
+                accentSoft = Color(0x29E8C15A),
+                chipSurface = Color(0xFF0B0C0F),
+                chipText = Color(0xFFF5F6F8),
+                isDark = true
+            )
+
+            KeyboardThemeType.OBSIDIAN_TEAL -> KeyboardThemePalette(
+                type = KeyboardThemeType.OBSIDIAN_TEAL,
+                backgroundGradient = Brush.verticalGradient(
+                    listOf(Color(0xFF071318), Color(0xFF0B1F28), Color(0xFF08171E))
+                ),
+                backdropScrim = Color.Transparent,
+                toolbarSurface = Color(0xFF091921),
+                keySurface = Color(0xFF122C38),
+                keyPressedSurface = Color(0xFF1D4454),
+                specialKeySurface = Color(0xFF0D222C),
+                actionKeySurface = Color(0xFF38D9C0),
+                actionKeyContent = Color(0xFF041A17),
+                keyText = Color(0xFFEAF7F6),
+                keySubText = Color(0xFF82B0BA),
+                keyBorder = Color(0x3D4CE0C8),
+                keyHighlight = Color(0x24A8FFF2),
+                accent = Color(0xFF38D9C0),
+                accentSoft = Color(0x2938D9C0),
+                chipSurface = Color(0xFF102732),
+                chipText = Color(0xFFEAF7F6),
+                isDark = true
+            )
+
+            KeyboardThemeType.VELVET_ROSE -> KeyboardThemePalette(
+                type = KeyboardThemeType.VELVET_ROSE,
+                backgroundGradient = Brush.verticalGradient(
+                    listOf(Color(0xFF1A0D15), Color(0xFF27131F), Color(0xFF1D0E17))
+                ),
+                backdropScrim = Color.Transparent,
+                toolbarSurface = Color(0xFF21101A),
+                keySurface = Color(0xFF351B2A),
+                keyPressedSurface = Color(0xFF4D273D),
+                specialKeySurface = Color(0xFF281420),
+                actionKeySurface = Color(0xFFF0A6B8),
+                actionKeyContent = Color(0xFF210B14),
+                keyText = Color(0xFFFDF2F5),
+                keySubText = Color(0xFFC99BAA),
+                keyBorder = Color(0x40F0A6B8),
+                keyHighlight = Color(0x24FFE0E9),
+                accent = Color(0xFFF0A6B8),
+                accentSoft = Color(0x2BF0A6B8),
+                chipSurface = Color(0xFF2F1725),
+                chipText = Color(0xFFFDF2F5),
+                isDark = true
+            )
+
+            KeyboardThemeType.NORDIC_FROST -> KeyboardThemePalette(
+                type = KeyboardThemeType.NORDIC_FROST,
+                backgroundGradient = Brush.verticalGradient(
+                    listOf(Color(0xFFECF2F8), Color(0xFFDFE9F3))
+                ),
+                backdropScrim = Color.Transparent,
+                toolbarSurface = Color(0xFFF3F7FB),
+                keySurface = Color(0xFFFFFFFF),
+                keyPressedSurface = Color(0xFFD6E5F4),
+                specialKeySurface = Color(0xFFD4E1EE),
+                actionKeySurface = Color(0xFF235789),
+                actionKeyContent = Color(0xFFFFFFFF),
+                keyText = Color(0xFF142436),
+                keySubText = Color(0xFF5D738A),
+                keyBorder = Color(0x33235789),
+                keyHighlight = Color(0xDDFFFFFF),
+                accent = Color(0xFF235789),
+                accentSoft = Color(0x20235789),
+                chipSurface = Color(0xFFF9FBFD),
+                chipText = Color(0xFF142436),
+                isDark = false
+            )
+
             KeyboardThemeType.BOTANICAL_SAGE -> KeyboardThemePalette(
                 type = KeyboardThemeType.BOTANICAL_SAGE,
                 backgroundGradient = Brush.verticalGradient(

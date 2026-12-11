@@ -6,7 +6,8 @@ enum class KeyShortcutAction {
     NONE,
     CUT,
     COPY,
-    PASTE
+    PASTE,
+    INSTANT_PASTE
 }
 
 data class KeySpec(
@@ -82,7 +83,7 @@ object KeyboardLayouts {
             KeySpec("x", hint = "\"", longPressOptions = listOf("\""), shortcutAction = KeyShortcutAction.CUT, shortcutHint = "✂"),
             KeySpec("c", hint = "'", longPressOptions = listOf("'", "ç", "©"), shortcutAction = KeyShortcutAction.COPY, shortcutHint = "⧉"),
             KeySpec("v", hint = ":", longPressOptions = listOf(":"), shortcutAction = KeyShortcutAction.PASTE, shortcutHint = "📋"),
-            KeySpec("b", hint = ";", longPressOptions = listOf(";")),
+            KeySpec("b", hint = ";", longPressOptions = listOf(";"), shortcutAction = KeyShortcutAction.INSTANT_PASTE, shortcutHint = "⚡"),
             KeySpec("n", hint = "!", longPressOptions = listOf("!", "ñ")),
             KeySpec("m", hint = "?", longPressOptions = listOf("?"))
         )
@@ -117,7 +118,7 @@ object KeyboardLayouts {
             KeySpec("x", hint = "ক্স", longPressOptions = listOf("ক্ষ"), shortcutAction = KeyShortcutAction.CUT, shortcutHint = "✂"),
             KeySpec("c", hint = "চ", longPressOptions = listOf("ch", "chh", "চ", "ছ"), shortcutAction = KeyShortcutAction.COPY, shortcutHint = "⧉"),
             KeySpec("v", hint = "ভ", longPressOptions = listOf("ভ"), shortcutAction = KeyShortcutAction.PASTE, shortcutHint = "📋"),
-            KeySpec("b", hint = "ব", longPressOptions = listOf("bh", "ভ", "ব")),
+            KeySpec("b", hint = "ব", longPressOptions = listOf("bh", "ভ", "ব"), shortcutAction = KeyShortcutAction.INSTANT_PASTE, shortcutHint = "⚡"),
             KeySpec("n", hint = "ন", longPressOptions = listOf("N", "ng", "Ng", "NG", "ণ", "ং")),
             KeySpec("m", hint = "ম", longPressOptions = listOf("^", "ঁ", "ম"))
         )

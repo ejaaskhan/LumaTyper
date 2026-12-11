@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.core.model.AutocorrectLevel
 import com.example.core.model.HapticStrength
 import com.example.core.model.KeyboardLanguage
 import com.example.core.model.KeyboardSettings
@@ -44,6 +45,7 @@ class SettingsRepository(private val context: Context) {
         val ONE_HANDED_MODE = stringPreferencesKey("one_handed_mode")
         val BOTTOM_PADDING_DP = floatPreferencesKey("bottom_padding_dp")
         val LONG_PRESS_SHORTCUTS = booleanPreferencesKey("long_press_shortcuts")
+        val LONG_PRESS_DELAY_MS = intPreferencesKey("long_press_delay_ms")
         val SHOW_NUMBER_ROW = booleanPreferencesKey("show_number_row")
         val ANIMATIONS_ENABLED = booleanPreferencesKey("animations_enabled")
         val SOUND_ENABLED = booleanPreferencesKey("sound_enabled")
@@ -52,6 +54,11 @@ class SettingsRepository(private val context: Context) {
         val AUTO_CAP = booleanPreferencesKey("auto_cap")
         val INTELLIGENT_PUNCT = booleanPreferencesKey("intelligent_punct")
         val AUTOCORRECT = booleanPreferencesKey("autocorrect")
+        val AUTOCORRECT_LEVEL = stringPreferencesKey("autocorrect_level")
+        val SPELL_CHECK_SUGGESTIONS = booleanPreferencesKey("spell_check_suggestions")
+        val SHOW_SUGGESTION_STRIP = booleanPreferencesKey("show_suggestion_strip")
+        val EMOJI_SUGGESTIONS = booleanPreferencesKey("emoji_suggestions")
+        val AUTO_SPACE_AFTER_SUGGESTION = booleanPreferencesKey("auto_space_after_suggestion")
         val NEXT_WORD = booleanPreferencesKey("next_word")
         val SPACEBAR_SWIPE_MODE = stringPreferencesKey("spacebar_swipe_mode")
         val SMART_PASTE_PROFILE = stringPreferencesKey("smart_paste_profile")
@@ -60,6 +67,7 @@ class SettingsRepository(private val context: Context) {
         val PUNCT_MULTIPLIER = floatPreferencesKey("punct_multiplier")
         val PARAGRAPH_DELAY = longPreferencesKey("paragraph_delay")
         val INSTANT_OVERRIDE = booleanPreferencesKey("instant_override")
+        val SIMULATE_PHYSICAL_KEYBOARD = booleanPreferencesKey("simulate_physical_keyboard")
         val CLIPBOARD_HISTORY_ENABLED = booleanPreferencesKey("clipboard_history_enabled")
         val CLIPBOARD_HISTORY_LIMIT = intPreferencesKey("clipboard_history_limit")
         val PERSONAL_LEARNING = booleanPreferencesKey("personal_learning")
@@ -83,6 +91,7 @@ class SettingsRepository(private val context: Context) {
             oneHandedMode = OneHandedMode.fromId(prefs[Keys.ONE_HANDED_MODE]),
             bottomPaddingDp = prefs[Keys.BOTTOM_PADDING_DP] ?: 4f,
             longPressShortcutsEnabled = prefs[Keys.LONG_PRESS_SHORTCUTS] ?: true,
+            longPressDelayMs = (prefs[Keys.LONG_PRESS_DELAY_MS] ?: 185).coerceIn(140, 360),
             showNumberRow = prefs[Keys.SHOW_NUMBER_ROW] ?: true,
             animationsEnabled = prefs[Keys.ANIMATIONS_ENABLED] ?: true,
             soundEnabled = prefs[Keys.SOUND_ENABLED] ?: false,
@@ -91,6 +100,11 @@ class SettingsRepository(private val context: Context) {
             autoCapitalization = prefs[Keys.AUTO_CAP] ?: true,
             intelligentPunctuation = prefs[Keys.INTELLIGENT_PUNCT] ?: true,
             autocorrectEnabled = prefs[Keys.AUTOCORRECT] ?: true,
+            autocorrectLevel = AutocorrectLevel.fromId(prefs[Keys.AUTOCORRECT_LEVEL]),
+            spellCheckSuggestionsEnabled = prefs[Keys.SPELL_CHECK_SUGGESTIONS] ?: true,
+            showSuggestionStrip = prefs[Keys.SHOW_SUGGESTION_STRIP] ?: true,
+            emojiSuggestionsEnabled = prefs[Keys.EMOJI_SUGGESTIONS] ?: true,
+            autoSpaceAfterSuggestion = prefs[Keys.AUTO_SPACE_AFTER_SUGGESTION] ?: true,
             nextWordSuggestions = prefs[Keys.NEXT_WORD] ?: true,
             spacebarSwipeMode = SpacebarSwipeMode.fromId(prefs[Keys.SPACEBAR_SWIPE_MODE]),
             smartPasteConfig = SmartPasteConfig(
@@ -99,7 +113,8 @@ class SettingsRepository(private val context: Context) {
                 timingVariation = prefs[Keys.TIMING_VARIATION] ?: 0.30f,
                 punctuationPauseMultiplier = prefs[Keys.PUNCT_MULTIPLIER] ?: 2.6f,
                 paragraphDelayMs = prefs[Keys.PARAGRAPH_DELAY] ?: 650L,
-                instantPasteOverride = prefs[Keys.INSTANT_OVERRIDE] ?: false
+                instantPasteOverride = prefs[Keys.INSTANT_OVERRIDE] ?: false,
+                simulatePhysicalKeyboard = prefs[Keys.SIMULATE_PHYSICAL_KEYBOARD] ?: true
             ),
             clipboardHistoryEnabled = prefs[Keys.CLIPBOARD_HISTORY_ENABLED] ?: true,
             clipboardHistoryLimit = prefs[Keys.CLIPBOARD_HISTORY_LIMIT] ?: 25,
@@ -166,6 +181,10 @@ class SettingsRepository(private val context: Context) {
         context.lumaDataStore.edit { it[Keys.LONG_PRESS_SHORTCUTS] = enabled }
     }
 
+    suspend fun setLongPressDelayMs(delayMs: Int) {
+        context.lumaDataStore.edit { it[Keys.LONG_PRESS_DELAY_MS] = delayMs.coerceIn(140, 360) }
+    }
+
     suspend fun setShowNumberRow(enabled: Boolean) {
         context.lumaDataStore.edit { it[Keys.SHOW_NUMBER_ROW] = enabled }
     }
@@ -198,6 +217,29 @@ class SettingsRepository(private val context: Context) {
         context.lumaDataStore.edit { it[Keys.AUTOCORRECT] = enabled }
     }
 
+    suspend fun setAutocorrectLevel(level: AutocorrectLevel) {
+        context.lumaDataStore.edit {
+            it[Keys.AUTOCORRECT_LEVEL] = level.id
+            it[Keys.AUTOCORRECT] = level != AutocorrectLevel.OFF
+        }
+    }
+
+    suspend fun setSpellCheckSuggestionsEnabled(enabled: Boolean) {
+        context.lumaDataStore.edit { it[Keys.SPELL_CHECK_SUGGESTIONS] = enabled }
+    }
+
+    suspend fun setShowSuggestionStrip(enabled: Boolean) {
+        context.lumaDataStore.edit { it[Keys.SHOW_SUGGESTION_STRIP] = enabled }
+    }
+
+    suspend fun setEmojiSuggestionsEnabled(enabled: Boolean) {
+        context.lumaDataStore.edit { it[Keys.EMOJI_SUGGESTIONS] = enabled }
+    }
+
+    suspend fun setAutoSpaceAfterSuggestion(enabled: Boolean) {
+        context.lumaDataStore.edit { it[Keys.AUTO_SPACE_AFTER_SUGGESTION] = enabled }
+    }
+
     suspend fun setNextWordSuggestions(enabled: Boolean) {
         context.lumaDataStore.edit { it[Keys.NEXT_WORD] = enabled }
     }
@@ -214,6 +256,7 @@ class SettingsRepository(private val context: Context) {
             it[Keys.PUNCT_MULTIPLIER] = config.punctuationPauseMultiplier.coerceIn(1.0f, 5.0f)
             it[Keys.PARAGRAPH_DELAY] = config.paragraphDelayMs.coerceIn(0L, 3000L)
             it[Keys.INSTANT_OVERRIDE] = config.instantPasteOverride
+            it[Keys.SIMULATE_PHYSICAL_KEYBOARD] = config.simulatePhysicalKeyboard
         }
     }
 
