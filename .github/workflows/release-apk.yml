@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Release tag (e.g. v1.0.0). Leave blank to auto-generate.'
+        description: 'Release tag (e.g. v1.1.0). Leave blank to derive from app/build.gradle.kts versionName.'
         required: false
         default: ''
 
@@ -19,7 +19,7 @@ permissions:
 
 jobs:
   build-and-release:
-    name: Build APK & Publish GitHub Release
+    name: Build Signed APK & Publish GitHub Release
     runs-on: ubuntu-latest
 
     steps:
@@ -50,29 +50,41 @@ jobs:
             yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
           fi
 
-      - name: Resolve release tag
+      - name: Resolve release version tag
         id: tag
         run: |
+          APP_VERSION=$(grep -E 'versionName\s*=' app/build.gradle.kts | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')
+          APP_CODE=$(grep -E 'versionCode\s*=' app/build.gradle.kts | head -n 1 | sed -E 's/[^0-9]*([0-9]+).*/\1/')
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ inputs.release_tag }}" ]; then
             TAG="${{ inputs.release_tag }}"
           elif [ "${GITHUB_REF_TYPE}" = "tag" ]; then
             TAG="${GITHUB_REF_NAME}"
+          elif [ -n "$APP_VERSION" ]; then
+            TAG="v${APP_VERSION}"
           else
             TAG="v1.0.${{ github.run_number }}"
           fi
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version_name=${APP_VERSION:-unknown}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${APP_CODE:-unknown}" >> "$GITHUB_OUTPUT"
 
-      - name: Prepare signing keystore
+      - name: Prepare permanent signing keystore
         id: signing
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          REQUIRE_RELEASE_SIGNING: ${{ secrets.REQUIRE_RELEASE_SIGNING }}
         run: |
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
             echo "$KEYSTORE_BASE64" | base64 --decode > "${GITHUB_WORKSPACE}/my-upload-key.jks"
             echo "build_type=release" >> "$GITHUB_OUTPUT"
           else
+            if [ "$REQUIRE_RELEASE_SIGNING" = "true" ]; then
+              echo "::error::Permanent signing secrets (KEYSTORE_BASE64, STORE_PASSWORD, KEY_PASSWORD) are required when REQUIRE_RELEASE_SIGNING=true."
+              exit 1
+            fi
+            echo "::warning::Release keystore secrets not set; building debug-signed APK. Set KEYSTORE_BASE64, STORE_PASSWORD, and KEY_PASSWORD in GitHub Secrets for permanent release signing."
             if [ -f "${GITHUB_WORKSPACE}/debug.keystore.base64" ]; then
               base64 --decode "${GITHUB_WORKSPACE}/debug.keystore.base64" > "${GITHUB_WORKSPACE}/debug.keystore"
             elif [ ! -f "${GITHUB_WORKSPACE}/debug.keystore" ]; then
@@ -90,12 +102,13 @@ jobs:
       - name: Run unit tests
         run: ${{ steps.gradle_env.outputs.cmd }} :app:testDebugUnitTest --tests "com.example.LumaTyperEngineTest" --tests "com.example.ExampleUnitTest"
 
-      - name: Build APK
+      - name: Build & verify signed APK
         id: build
         env:
           KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          EXPECTED_CERT_SHA256: ${{ secrets.EXPECTED_CERT_SHA256 }}
         run: |
           TAG="${{ steps.tag.outputs.tag }}"
           if [ "${{ steps.signing.outputs.build_type }}" = "release" ]; then
@@ -111,10 +124,19 @@ jobs:
           mkdir -p release-artifacts
           cp "$SRC_APK" "release-artifacts/${APK_NAME}"
 
+          # Inspect signing certificate SHA-256 to guarantee permanent key continuity
+          CERT_SHA256=$(keytool -printcert -jarfile "release-artifacts/${APK_NAME}" | grep -i "SHA256:" | head -n 1 | awk '{print $2}')
+          echo "Signing certificate SHA-256: ${CERT_SHA256}"
+          if [ -n "$EXPECTED_CERT_SHA256" ] && [ "$CERT_SHA256" != "$EXPECTED_CERT_SHA256" ]; then
+            echo "::error::APK signing certificate SHA-256 (${CERT_SHA256}) does not match EXPECTED_CERT_SHA256! Refusing to publish an incompatible release."
+            exit 1
+          fi
+
           DIRECT_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${APK_NAME}"
           echo "apk_path=release-artifacts/${APK_NAME}" >> "$GITHUB_OUTPUT"
           echo "apk_name=${APK_NAME}" >> "$GITHUB_OUTPUT"
           echo "direct_url=${DIRECT_URL}" >> "$GITHUB_OUTPUT"
+          echo "cert_sha256=${CERT_SHA256:-unavailable}" >> "$GITHUB_OUTPUT"
 
       - name: Create GitHub Release with direct APK asset
         uses: softprops/action-gh-release@v2
@@ -125,10 +147,12 @@ jobs:
           body: |
             ## LumaTyper ${{ steps.tag.outputs.tag }}
 
+            - **Version:** `${{ steps.tag.outputs.version_name }}` (versionCode `${{ steps.tag.outputs.version_code }}`)
+            - **Build Type:** `${{ steps.signing.outputs.build_type }}`
+            - **Signing SHA-256:** `${{ steps.build.outputs.cert_sha256 }}`
+
             **Direct APK Download:**
             [${{ steps.build.outputs.apk_name }}](${{ steps.build.outputs.direct_url }})
-
-            Build type: `${{ steps.signing.outputs.build_type }}`
           files: |
             ${{ steps.build.outputs.apk_path }}
 
@@ -138,6 +162,8 @@ jobs:
             echo "### LumaTyper APK Release Ready"
             echo ""
             echo "- **Tag:** \`${{ steps.tag.outputs.tag }}\`"
+            echo "- **Version:** \`${{ steps.tag.outputs.version_name }}\` (code \`${{ steps.tag.outputs.version_code }}\`)"
             echo "- **Build Type:** \`${{ steps.signing.outputs.build_type }}\`"
+            echo "- **Signing SHA-256:** \`${{ steps.build.outputs.cert_sha256 }}\`"
             echo "- **Direct APK Link:** ${{ steps.build.outputs.direct_url }}"
           } >> "$GITHUB_STEP_SUMMARY"

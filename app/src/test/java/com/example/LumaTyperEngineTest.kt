@@ -18,6 +18,7 @@ import com.example.ime.EmojiCatalog
 import com.example.ime.EmojiSkinTone
 import com.example.ime.LumaTyperImeService
 import com.example.ui.theme.KeyboardThemeManager
+import com.example.update.VersionComparator
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -25,6 +26,8 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.random.Random
@@ -356,5 +359,145 @@ class LumaTyperEngineTest {
         assertTrue(palette.isDark)
         assertEquals(androidx.compose.ui.graphics.Color(0xFF000000), palette.toolbarSurface)
         assertEquals(null, palette.backgroundDrawableRes)
+    }
+
+    @Test
+    fun ridmikOvroBanglaRulesMatchNaturalTyping() {
+        // Post-vowel 'o' -> ও (খাও, যাও, দাও, দিও)
+        assertEquals("খাও", avro.parsePhoneticRules("khao"))
+        assertEquals("যাও", avro.parsePhoneticRules("zao"))
+        assertEquals("যাও", avro.transliterateWord("jao").primary)
+        assertEquals("দাও", avro.parsePhoneticRules("dao"))
+        assertEquals("দিও", avro.parsePhoneticRules("dio"))
+
+        // Everyday 'oi'/'ou' vs explicit Ridmik uppercase 'OI'/'OU'
+        assertEquals("বই", avro.parsePhoneticRules("boi"))
+        assertEquals("দই", avro.parsePhoneticRules("doi"))
+        assertEquals("বউ", avro.parsePhoneticRules("bou"))
+        assertEquals("বৈ", avro.parsePhoneticRules("bOI"))
+        assertEquals("নৌকা", avro.parsePhoneticRules("nOUka"))
+        assertEquals("তৈরি", avro.transliterateWord("toiri").primary)
+        assertEquals("নৌকা", avro.transliterateWord("nouka").primary)
+        assertTrue(avro.transliterateWord("boi").alternatives.contains("বৈ"))
+
+        // Natural Ridmik 'w' & 'y' & 'r+y' rules
+        assertEquals("হওয়া", avro.parsePhoneticRules("howa"))
+        assertEquals("খাওয়া", avro.parsePhoneticRules("khawa"))
+        assertEquals("দেওয়া", avro.parsePhoneticRules("dewa"))
+        assertEquals("হয়ে", avro.parsePhoneticRules("hoye"))
+        assertEquals("র‍্যাব", avro.parsePhoneticRules("ryab"))
+
+        // Complete conjuncts (cch, cc, shch, gG)
+        assertEquals("ইচ্ছা", avro.parsePhoneticRules("iccha"))
+        assertEquals("হচ্ছে", avro.parsePhoneticRules("hocche"))
+        assertEquals("বাচ্চা", avro.parsePhoneticRules("bacca"))
+        assertEquals("নিশ্চয়", avro.parsePhoneticRules("nishchoy"))
+        assertEquals("টাকা", avro.parsePhoneticRules("Taka"))
+
+        // Full natural sentences
+        assertEquals("আমি বাংলা ভালোবাসি।", avro.transliterateText("ami bangla bhalobashi."))
+        assertEquals("তুমি কেমন আছো?", avro.transliterateText("tumi kemon acho?"))
+        assertEquals("তারা এখন বাড়ি যাচ্ছে।", avro.transliterateText("tara ekhon bari jacche."))
+    }
+
+    @Test
+    fun upgradedSpellingEngineHandlesPhoneticVowelDoubleLetterAndProtectsValidWords() {
+        // Phonetic first-letter & dropped first-letter typos
+        assertEquals("phone", suggestions.autoCorrectEnglishWord("fone", true))
+        assertEquals("knife", suggestions.autoCorrectEnglishWord("nife", true))
+        assertEquals("psychology", suggestions.autoCorrectEnglishWord("sychology", true))
+        assertEquals("because", suggestions.autoCorrectEnglishWord("ecause", true))
+
+        // Vowel confusion & double-letter errors
+        assertEquals("definitely", suggestions.autoCorrectEnglishWord("definately", true))
+        assertEquals("accommodate", suggestions.autoCorrectEnglishWord("accomodate", true))
+        assertEquals("recommend", suggestions.autoCorrectEnglishWord("recomend", true))
+        assertEquals("embarrass", suggestions.autoCorrectEnglishWord("embarass", true))
+        assertEquals("calendar", suggestions.autoCorrectEnglishWord("calender", true))
+        assertEquals("separate", suggestions.autoCorrectEnglishWord("seperate", true))
+
+        // Must NOT falsely auto-correct valid inflections, acronyms, or mixed-case brands
+        assertEquals("downloading", suggestions.autoCorrectEnglishWord("downloading", true))
+        assertEquals("smoothly", suggestions.autoCorrectEnglishWord("smoothly", true))
+        assertEquals("APK", suggestions.autoCorrectEnglishWord("APK", true))
+        assertEquals("GitHub", suggestions.autoCorrectEnglishWord("GitHub", true))
+        assertEquals("v2", suggestions.autoCorrectEnglishWord("v2", true))
+
+        // Bangla fuzzy phonetic matching
+        val bnFuzzy = suggestions.suggest(
+            language = KeyboardLanguage.BANGLA_AVRO,
+            composingWord = "porikha",
+            previousWord = "",
+            personalWords = emptyList(),
+            autocorrectEnabled = true,
+            nextWordEnabled = true
+        )
+        assertTrue(
+            "Expected পরীক্ষা for porikha, got ${bnFuzzy.map { it.text }}",
+            bnFuzzy.any { it.text == "পরীক্ষা" }
+        )
+    }
+
+    @Test
+    fun versionComparatorHandlesSemVerEdgeCasesAndGitHubReleaseJson() {
+        // Basic, multi-segment, v-prefix, and numeric ordering
+        assertTrue(VersionComparator.isUpdateAvailable("1.0", "1.0.1"))
+        assertTrue(VersionComparator.isUpdateAvailable("1.0.1", "v1.1.0"))
+        assertTrue(VersionComparator.isUpdateAvailable("1.2", "1.10"))
+        assertFalse(VersionComparator.isUpdateAvailable("1.1.0", "v1.1.0"))
+        assertFalse(VersionComparator.isUpdateAvailable("1.2.0", "1.2"))
+        assertFalse(VersionComparator.isUpdateAvailable("2.0.0", "1.9.9"))
+
+        // Pre-release ordering per SemVer 2.0
+        assertTrue(VersionComparator.isUpdateAvailable("1.2.0-beta.1", "1.2.0"))
+        assertTrue(VersionComparator.isUpdateAvailable("1.2.0-alpha.1", "1.2.0-beta.1"))
+        assertFalse(VersionComparator.isUpdateAvailable("1.2.0", "1.2.0-rc.1"))
+
+        // Official GitHub Release JSON parsing (prefers release APK over debug APK)
+        val sampleJson = """
+            {
+              "tag_name": "v1.2.0",
+              "name": "LumaTyper v1.2.0",
+              "published_at": "2026-12-16T10:30:00Z",
+              "prerelease": false,
+              "html_url": "https://github.com/ejaaskhan/LumaTyper/releases/tag/v1.2.0",
+              "body": "Improved Bangla Ovro typing and in-app updates.",
+              "assets": [
+                {
+                  "name": "LumaTyper-v1.2.0-debug.apk",
+                  "size": 12000000,
+                  "browser_download_url": "https://github.com/ejaaskhan/LumaTyper/releases/download/v1.2.0/LumaTyper-v1.2.0-debug.apk"
+                },
+                {
+                  "name": "LumaTyper-v1.2.0.apk",
+                  "size": 10485760,
+                  "browser_download_url": "https://github.com/ejaaskhan/LumaTyper/releases/download/v1.2.0/LumaTyper-v1.2.0.apk"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val parsed = VersionComparator.parseLatestReleaseJson(sampleJson)
+        assertNotNull(parsed)
+        assertEquals("1.2.0", parsed!!.normalizedVersion)
+        assertEquals("LumaTyper-v1.2.0.apk", parsed.apkAssetName)
+        assertEquals(10485760L, parsed.apkSizeBytes)
+        assertEquals("2026-12-16", VersionComparator.formatReleaseDate(parsed.publishedAt))
+        assertEquals("10.0 MB", VersionComparator.formatByteSize(parsed.apkSizeBytes))
+
+        // Rejects untrusted download URLs
+        val untrustedJson = """
+            {
+              "tag_name": "v9.9.9",
+              "assets": [
+                {
+                  "name": "LumaTyper-v9.9.9.apk",
+                  "size": 5000000,
+                  "browser_download_url": "https://evil.example.com/LumaTyper.apk"
+                }
+              ]
+            }
+        """.trimIndent()
+        assertNull(VersionComparator.parseLatestReleaseJson(untrustedJson))
     }
 }

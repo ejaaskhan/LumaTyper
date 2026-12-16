@@ -50,6 +50,8 @@ import androidx.compose.ui.unit.dp
 import com.example.core.model.KeyboardSettings
 import com.example.data.db.ClipboardHistoryEntity
 import com.example.data.db.PersonalWordEntity
+import com.example.update.GitHubReleaseInfo
+import java.io.File
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -57,6 +59,12 @@ fun PrivacySettingsScreen(
     settings: KeyboardSettings,
     clipboardHistory: List<ClipboardHistoryEntity>,
     personalWords: List<PersonalWordEntity>,
+    updateState: UpdateUiState,
+    onCheckForUpdates: () -> Unit,
+    onDownloadUpdate: (GitHubReleaseInfo) -> Unit,
+    onCancelDownload: () -> Unit,
+    onOpenInstallPermissionSettings: () -> Unit,
+    onInstallVerifiedApk: (GitHubReleaseInfo, File) -> Unit,
     onClipboardHistoryEnabledChange: (Boolean) -> Unit,
     onClipboardHistoryLimitChange: (Int) -> Unit,
     onDeleteClip: (Long) -> Unit,
@@ -82,13 +90,25 @@ fun PrivacySettingsScreen(
         ) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Privacy & On-Device Storage", style = MaterialTheme.typography.headlineMedium)
+                    Text("Privacy & App Updates", style = MaterialTheme.typography.headlineMedium)
                     Text(
-                        "Everything you type and paste stays strictly on your device. LumaTyper does not request Internet or Accessibility permissions.",
+                        "Everything you type and paste stays strictly on your device. Network access is used solely when you manually check GitHub Releases for app updates.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+            }
+
+            // In-App GitHub Releases Updater Card
+            item {
+                AppUpdateCard(
+                    updateState = updateState,
+                    onCheckForUpdates = onCheckForUpdates,
+                    onDownloadUpdate = onDownloadUpdate,
+                    onCancelDownload = onCancelDownload,
+                    onOpenInstallPermissionSettings = onOpenInstallPermissionSettings,
+                    onInstallVerifiedApk = onInstallVerifiedApk
+                )
             }
 
             // Core Privacy Architecture Card
@@ -113,7 +133,7 @@ fun PrivacySettingsScreen(
                             Text("Built-In Safeguards", style = MaterialTheme.typography.titleMedium)
                         }
                         Text(
-                            text = "• Zero Network Access: No INTERNET permission is declared in AndroidManifest.\n" +
+                            text = "• Offline Typing & On-Demand Updates: Typing, Bangla Avro, and spelling suggestions run 100% offline. Network requests happen only when you manually tap Check for Updates.\n" +
                                 "• Explicit Clipboard Access: System clipboard is read only when you tap Smart Paste / Clipboard.\n" +
                                 "• Password Shield: Word learning, suggestions, and clipboard tools automatically lock inside password and incognito fields.\n" +
                                 "• Android 13+ Sensitive Flag: Clips marked sensitive by password managers are never stored in history.",

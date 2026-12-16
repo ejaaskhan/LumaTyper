@@ -231,9 +231,9 @@ fun LumaKeyboardView(
                         onPauseSmartPaste = onPauseSmartPaste,
                         onResumeSmartPaste = onResumeSmartPaste,
                         onStopSmartPaste = onStopSmartPaste,
-                        onOpenEmoji = {
+                        onToggleLanguage = {
                             toolsExpanded = false
-                            onPanelChange(KeyboardPanel.EMOJI)
+                            onToggleLanguage()
                         },
                         onOpenEditing = {
                             toolsExpanded = false
@@ -420,12 +420,12 @@ fun LumaKeyboardView(
                                     ) {
                                         rows[0].forEach { spec ->
                                             val display = applyShiftLabel(spec.primary, shiftState)
-                                            val hintText = if (!showHints) {
-                                                null
-                                            } else if (settings.showNumberRow && settings.language == KeyboardLanguage.ENGLISH) {
-                                                null
-                                            } else {
-                                                spec.hint
+                                            val hintText = when {
+                                                !showHints -> null
+                                                settings.language == KeyboardLanguage.BANGLA_AVRO && shiftState != ShiftState.OFF ->
+                                                    spec.shiftedHint ?: spec.hint
+                                                settings.showNumberRow && settings.language == KeyboardLanguage.ENGLISH -> null
+                                                else -> spec.hint
                                             }
                                             val instantSingle = spec.longPressOptions.size == 1
                                             val multiOptions = spec.longPressOptions.size > 1
@@ -472,11 +472,17 @@ fun LumaKeyboardView(
                                     ) {
                                         rows[1].forEach { spec ->
                                             val display = applyShiftLabel(spec.primary, shiftState)
+                                            val hintText = when {
+                                                !showHints -> null
+                                                settings.language == KeyboardLanguage.BANGLA_AVRO && shiftState != ShiftState.OFF ->
+                                                    spec.shiftedHint ?: spec.hint
+                                                else -> spec.hint
+                                            }
                                             val instantSingle = spec.longPressOptions.size == 1
                                             val multiOptions = spec.longPressOptions.size > 1
                                             LumaKeyCap(
                                                 label = display,
-                                                subHint = if (showHints) spec.hint else null,
+                                                subHint = hintText,
                                                 palette = palette,
                                                 height = baseRowHeight,
                                                 fontSizeSp = keyFontSp,
@@ -529,6 +535,8 @@ fun LumaKeyboardView(
                                                 spec.shortcutAction != KeyShortcutAction.NONE
                                             val hintText = when {
                                                 !showHints -> null
+                                                settings.language == KeyboardLanguage.BANGLA_AVRO && shiftState != ShiftState.OFF ->
+                                                    spec.shiftedHint ?: spec.hint
                                                 useShortcut -> spec.shortcutHint
                                                 else -> spec.hint
                                             }
@@ -681,7 +689,7 @@ fun LumaKeyboardView(
                                 }
                             }
 
-                            // Bottom Row: ?123 | Dedicated Comma (,) | Globe | Spacebar | Period/Dari | Smart Enter
+                            // Bottom Row: ?123 | Dedicated Comma (,) | Dedicated Emoji | Spacebar | Period/Dari | Smart Enter
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -734,17 +742,22 @@ fun LumaKeyboardView(
                                         .testTag("comma_key")
                                 )
 
+                                // Dedicated 1-tap Emoji key (replaces globe key; language switches via spacebar swipe/hold or tools)
                                 SpecialIconKey(
-                                    icon = Icons.Default.Language,
-                                    contentDescription = "Switch language",
+                                    icon = Icons.Default.EmojiEmotions,
+                                    contentDescription = "Emoji picker",
                                     palette = palette,
                                     height = baseRowHeight,
                                     cornerRadius = keyCornerDp,
                                     showBorder = showBorders,
-                                    onTap = onToggleLanguage,
+                                    onTap = {
+                                        activeLongPressOptions = emptyList()
+                                        toolsExpanded = false
+                                        onPanelChange(KeyboardPanel.EMOJI)
+                                    },
                                     modifier = Modifier
-                                        .weight(0.90f)
-                                        .testTag("language_globe_key")
+                                        .weight(0.95f)
+                                        .testTag("emoji_key")
                                 )
 
                                 SpacebarKey(
@@ -873,7 +886,7 @@ private fun MinimalKeyboardHeader(
     onPauseSmartPaste: () -> Unit,
     onResumeSmartPaste: () -> Unit,
     onStopSmartPaste: () -> Unit,
-    onOpenEmoji: () -> Unit,
+    onToggleLanguage: () -> Unit,
     onOpenEditing: () -> Unit,
     onVoiceInput: () -> Unit,
     onOpenSettings: () -> Unit
@@ -1005,14 +1018,14 @@ private fun MinimalKeyboardHeader(
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
                     IconButton(
-                        onClick = onOpenEmoji,
+                        onClick = onToggleLanguage,
                         modifier = Modifier
                             .size(36.dp)
-                            .testTag("toolbar_emoji_button")
+                            .testTag("toolbar_language_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Default.EmojiEmotions,
-                            contentDescription = "Emoji picker",
+                            imageVector = Icons.Default.Language,
+                            contentDescription = "Switch language",
                             tint = palette.chipText,
                             modifier = Modifier.size(19.dp)
                         )
@@ -1149,23 +1162,7 @@ private fun MinimalKeyboardHeader(
             }
         }
 
-        // Right: Emoji shortcut + Minimal More Tools toggle
-        if (!toolsExpanded && !smartPasteState.isActive) {
-            IconButton(
-                onClick = onOpenEmoji,
-                modifier = Modifier
-                    .size(34.dp)
-                    .testTag("toolbar_emoji_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Default.EmojiEmotions,
-                    contentDescription = "Emoji picker",
-                    tint = palette.chipText.copy(alpha = 0.85f),
-                    modifier = Modifier.size(19.dp)
-                )
-            }
-        }
-
+        // Right: Minimal More Tools toggle (Emoji now has a dedicated key on the bottom row)
         if (!smartPasteState.isActive) {
             IconButton(
                 onClick = onToggleTools,
@@ -1481,7 +1478,10 @@ private fun SpacebarKey(
                 }
             )
             .pointerInput(swipeMode) {
-                detectTapGestures(onTap = { latestOnTap() })
+                detectTapGestures(
+                    onTap = { latestOnTap() },
+                    onLongPress = { latestOnSwipeLanguage() }
+                )
             }
             .pointerInput(swipeMode) {
                 detectHorizontalDragGestures(

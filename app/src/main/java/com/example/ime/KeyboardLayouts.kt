@@ -13,6 +13,7 @@ enum class KeyShortcutAction {
 data class KeySpec(
     val primary: String,
     val hint: String? = null,
+    val shiftedHint: String? = null,
     val longPressOptions: List<String> = emptyList(),
     val shortcutAction: KeyShortcutAction = KeyShortcutAction.NONE,
     val shortcutHint: String? = null,
@@ -89,38 +90,39 @@ object KeyboardLayouts {
         )
     )
 
+    // Ridmik-style Ovro Phonetic layout with accurate lowercase & Shift Bangla hints
     private val banglaAvroLetterRows: List<List<KeySpec>> = listOf(
         listOf(
-            KeySpec("q", hint = "ক", longPressOptions = listOf("১", "ক")),
-            KeySpec("w", hint = "্ব", longPressOptions = listOf("২", "্ব", "ও")),
-            KeySpec("e", hint = "ে", longPressOptions = listOf("৩", "এ", "ে")),
-            KeySpec("r", hint = "র", longPressOptions = listOf("R", "rri", "ড়", "ঢ়", "ঋ")),
-            KeySpec("t", hint = "ত", longPressOptions = listOf("T", "Th", "t`", "ট", "ঠ", "ৎ")),
-            KeySpec("y", hint = "য়", longPressOptions = listOf("Y", "্য", "য়")),
-            KeySpec("u", hint = "ু", longPressOptions = listOf("U", "উ", "ঊ", "ূ")),
-            KeySpec("i", hint = "ি", longPressOptions = listOf("I", "ই", "ঈ", "ী")),
-            KeySpec("o", hint = "অ", longPressOptions = listOf("O", "ও", "ো", "OI", "OU")),
-            KeySpec("p", hint = "প", longPressOptions = listOf("ph", "প", "ফ"))
+            KeySpec("q", hint = "ক", shiftedHint = "ক", longPressOptions = listOf("১", "ক")),
+            KeySpec("w", hint = "্ব", shiftedHint = "ও", longPressOptions = listOf("২", "্ব", "ও")),
+            KeySpec("e", hint = "ে", shiftedHint = "এ", longPressOptions = listOf("৩", "এ", "ে")),
+            KeySpec("r", hint = "র", shiftedHint = "ড়", longPressOptions = listOf("R", "rri", "ড়", "ঢ়", "ঋ")),
+            KeySpec("t", hint = "ত", shiftedHint = "ট", longPressOptions = listOf("T", "Th", "t`", "ট", "ঠ", "ৎ")),
+            KeySpec("y", hint = "য়", shiftedHint = "য়", longPressOptions = listOf("Y", "্য", "য়")),
+            KeySpec("u", hint = "ু", shiftedHint = "ূ", longPressOptions = listOf("U", "উ", "ঊ", "ূ")),
+            KeySpec("i", hint = "ি", shiftedHint = "ী", longPressOptions = listOf("I", "ই", "ঈ", "ী")),
+            KeySpec("o", hint = "অ", shiftedHint = "ো", longPressOptions = listOf("O", "OI", "OU", "ও", "ো", "ঐ", "ঔ")),
+            KeySpec("p", hint = "প", shiftedHint = "ফ", longPressOptions = listOf("ph", "প", "ফ"))
         ),
         listOf(
-            KeySpec("a", hint = "া", longPressOptions = listOf("আ", "া", "@")),
-            KeySpec("s", hint = "স", longPressOptions = listOf("sh", "Sh", "S", "শ", "ষ")),
-            KeySpec("d", hint = "দ", longPressOptions = listOf("D", "Dh", "ড", "ঢ", "ধ")),
-            KeySpec("f", hint = "ফ", longPressOptions = listOf("ফ")),
-            KeySpec("g", hint = "গ", longPressOptions = listOf("gh", "ng", "ঙ", "ং")),
-            KeySpec("h", hint = "হ", longPressOptions = listOf(":", "ঃ", "হ")),
-            KeySpec("j", hint = "জ", longPressOptions = listOf("jh", "jNG", "ঝ", "জ্ঞ")),
-            KeySpec("k", hint = "ক", longPressOptions = listOf("kh", "kkh", "খ", "ক্ষ")),
-            KeySpec("l", hint = "ল", longPressOptions = listOf("ল"))
+            KeySpec("a", hint = "া", shiftedHint = "আ", longPressOptions = listOf("আ", "া", "@")),
+            KeySpec("s", hint = "স", shiftedHint = "শ", longPressOptions = listOf("sh", "Sh", "S", "শ", "ষ")),
+            KeySpec("d", hint = "দ", shiftedHint = "ড", longPressOptions = listOf("D", "Dh", "ড", "ঢ", "ধ")),
+            KeySpec("f", hint = "ফ", shiftedHint = "ফ", longPressOptions = listOf("ফ")),
+            KeySpec("g", hint = "গ", shiftedHint = "ঞ", longPressOptions = listOf("gh", "ng", "gG", "ঙ", "ং", "জ্ঞ")),
+            KeySpec("h", hint = "হ", shiftedHint = "ঃ", longPressOptions = listOf(":", "ঃ", "হ")),
+            KeySpec("j", hint = "জ", shiftedHint = "ঝ", longPressOptions = listOf("jh", "jNG", "ঝ", "জ্ঞ")),
+            KeySpec("k", hint = "ক", shiftedHint = "খ", longPressOptions = listOf("kh", "kkh", "খ", "ক্ষ")),
+            KeySpec("l", hint = "ল", shiftedHint = "ল", longPressOptions = listOf("ল"))
         ),
         listOf(
-            KeySpec("z", hint = "য", longPressOptions = listOf("Z", "্য", "য")),
-            KeySpec("x", hint = "ক্স", longPressOptions = listOf("ক্ষ"), shortcutAction = KeyShortcutAction.CUT, shortcutHint = "✂"),
-            KeySpec("c", hint = "চ", longPressOptions = listOf("ch", "chh", "চ", "ছ"), shortcutAction = KeyShortcutAction.COPY, shortcutHint = "⧉"),
-            KeySpec("v", hint = "ভ", longPressOptions = listOf("ভ"), shortcutAction = KeyShortcutAction.PASTE, shortcutHint = "📋"),
-            KeySpec("b", hint = "ব", longPressOptions = listOf("bh", "ভ", "ব"), shortcutAction = KeyShortcutAction.INSTANT_PASTE, shortcutHint = "⚡"),
-            KeySpec("n", hint = "ন", longPressOptions = listOf("N", "ng", "Ng", "NG", "ণ", "ং")),
-            KeySpec("m", hint = "ম", longPressOptions = listOf("^", "ঁ", "ম"))
+            KeySpec("z", hint = "য", shiftedHint = "্য", longPressOptions = listOf("Z", "্য", "য")),
+            KeySpec("x", hint = "ক্স", shiftedHint = "ক্ষ", longPressOptions = listOf("ক্ষ"), shortcutAction = KeyShortcutAction.CUT, shortcutHint = "✂"),
+            KeySpec("c", hint = "চ", shiftedHint = "ছ", longPressOptions = listOf("ch", "chh", "cch", "চ", "ছ"), shortcutAction = KeyShortcutAction.COPY, shortcutHint = "⧉"),
+            KeySpec("v", hint = "ভ", shiftedHint = "ভ", longPressOptions = listOf("ভ"), shortcutAction = KeyShortcutAction.PASTE, shortcutHint = "📋"),
+            KeySpec("b", hint = "ব", shiftedHint = "ভ", longPressOptions = listOf("bh", "ভ", "ব"), shortcutAction = KeyShortcutAction.INSTANT_PASTE, shortcutHint = "⚡"),
+            KeySpec("n", hint = "ন", shiftedHint = "ণ", longPressOptions = listOf("N", "ng", "Ng", "NG", "ণ", "ং")),
+            KeySpec("m", hint = "ম", shiftedHint = "ঁ", longPressOptions = listOf("^", "ঁ", "ম"))
         )
     )
 

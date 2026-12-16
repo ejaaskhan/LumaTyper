@@ -2,8 +2,10 @@ package com.example
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -34,9 +36,11 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -91,6 +95,7 @@ private fun LumaTyperDashboardApp(viewModel: DashboardViewModel) {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
 
+    val context = LocalContext.current
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val imeStatus by viewModel.imeStatus.collectAsStateWithLifecycle()
     val clipboardHistory by viewModel.clipboardHistory.collectAsStateWithLifecycle()
@@ -100,13 +105,33 @@ private fun LumaTyperDashboardApp(viewModel: DashboardViewModel) {
     val sandboxOutput by viewModel.sandboxOutputText.collectAsStateWithLifecycle()
     val sandboxState by viewModel.sandboxPasteState.collectAsStateWithLifecycle()
     val clipboardNotice by viewModel.clipboardNotice.collectAsStateWithLifecycle()
+    val updateState by viewModel.updateUiState.collectAsStateWithLifecycle()
+    val pendingInstallApk by viewModel.pendingInstallApk.collectAsStateWithLifecycle()
 
-    // Refresh real Android IME activation status every time user returns from System Settings
+    val apkInstallerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        viewModel.onInstallerReturned(result.resultCode)
+    }
+
+    // Automatically launch Android's official package installer once an APK is verified & permission is granted
+    LaunchedEffect(pendingInstallApk) {
+        val apkFile = pendingInstallApk ?: return@LaunchedEffect
+        viewModel.consumePendingInstallApk()
+        runCatching {
+            val installIntent = viewModel.updateManager.createInstallApkIntent(apkFile)
+            apkInstallerLauncher.launch(installIntent)
+        }.onFailure {
+            viewModel.onInstallerReturned(android.app.Activity.RESULT_FIRST_USER)
+        }
+    }
+
+    // Refresh IME status & auto-resume verified APK install if user just enabled "Allow from this source"
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                viewModel.refreshImeStatus()
+                viewModel.onHostResumed()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -188,7 +213,11 @@ private fun LumaTyperDashboardApp(viewModel: DashboardViewModel) {
                                 onRefreshStatus = { viewModel.refreshImeStatus() },
                                 onNavigateToSmartPaste = { navigateToTab(DashboardTab.SMART_PASTE.route) },
                                 onNavigateToLanguages = { navigateToTab(DashboardTab.LANGUAGES.route) },
-                                onNavigateToThemes = { navigateToTab(DashboardTab.THEMES.route) }
+                                onNavigateToThemes = { navigateToTab(DashboardTab.THEMES.route) },
+                                onCheckUpdatesFromHome = {
+                                    navigateToTab(DashboardTab.PRIVACY.route)
+                                    viewModel.checkForUpdates()
+                                }
                             )
                         }
 
@@ -265,6 +294,18 @@ private fun LumaTyperDashboardApp(viewModel: DashboardViewModel) {
                                 settings = settings,
                                 clipboardHistory = clipboardHistory,
                                 personalWords = personalWords,
+                                updateState = updateState,
+                                onCheckForUpdates = viewModel::checkForUpdates,
+                                onDownloadUpdate = viewModel::startUpdateDownload,
+                                onCancelDownload = viewModel::cancelUpdateDownload,
+                                onOpenInstallPermissionSettings = {
+                                    runCatching {
+                                        context.startActivity(
+                                            viewModel.updateManager.createUnknownSourcesSettingsIntent()
+                                        )
+                                    }
+                                },
+                                onInstallVerifiedApk = viewModel::triggerVerifiedInstall,
                                 onClipboardHistoryEnabledChange = viewModel::setClipboardHistoryEnabled,
                                 onClipboardHistoryLimitChange = viewModel::setClipboardHistoryLimit,
                                 onDeleteClip = viewModel::deleteClip,

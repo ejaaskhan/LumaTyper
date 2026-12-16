@@ -19,12 +19,52 @@ import com.example.data.db.ClipboardHistoryEntity
 import com.example.data.db.PersonalWordEntity
 import com.example.engine.smartpaste.SmartPasteEngine
 import com.example.engine.smartpaste.TextCommitTarget
+import com.example.update.ApkVerificationResult
+import com.example.update.AppUpdateManager
+import com.example.update.GitHubReleaseInfo
+import com.example.update.UpdateCheckResult
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.io.File
+
+sealed interface UpdateUiState {
+    data class Idle(val currentVersion: String) : UpdateUiState
+    data class Checking(val currentVersion: String) : UpdateUiState
+    data class UpToDate(val currentVersion: String) : UpdateUiState
+    data class UpdateAvailable(
+        val currentVersion: String,
+        val release: GitHubReleaseInfo
+    ) : UpdateUiState
+    data class Downloading(
+        val release: GitHubReleaseInfo,
+        val bytesDownloaded: Long,
+        val totalBytes: Long
+    ) : UpdateUiState {
+        val progress: Float
+            get() = if (totalBytes > 0L) (bytesDownloaded.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) else 0f
+    }
+    data class Verifying(val release: GitHubReleaseInfo) : UpdateUiState
+    data class NeedsInstallPermission(
+        val release: GitHubReleaseInfo,
+        val apkFile: File
+    ) : UpdateUiState
+    data class ReadyToInstall(
+        val release: GitHubReleaseInfo,
+        val apkFile: File,
+        val statusMessage: String? = null
+    ) : UpdateUiState
+    data class Error(
+        val currentVersion: String,
+        val message: String,
+        val retryRelease: GitHubReleaseInfo? = null
+    ) : UpdateUiState
+}
 
 class DashboardViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -57,6 +97,164 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val _clipboardNotice = MutableStateFlow<String?>(null)
     val clipboardNotice: StateFlow<String?> = _clipboardNotice.asStateFlow()
+
+    // In-app GitHub Releases updater
+    val updateManager = AppUpdateManager(application)
+    private val _updateUiState = MutableStateFlow<UpdateUiState>(
+        UpdateUiState.Idle(updateManager.installedVersionName())
+    )
+    val updateUiState: StateFlow<UpdateUiState> = _updateUiState.asStateFlow()
+
+    private val _pendingInstallApk = MutableStateFlow<File?>(null)
+    val pendingInstallApk: StateFlow<File?> = _pendingInstallApk.asStateFlow()
+
+    private var updateJob: Job? = null
+    private var waitingForUnknownSourcesPermission = false
+
+    fun checkForUpdates() {
+        updateJob?.cancel()
+        val currentVersion = updateManager.installedVersionName()
+        _updateUiState.value = UpdateUiState.Checking(currentVersion)
+        updateJob = viewModelScope.launch {
+            when (val result = updateManager.checkForUpdate()) {
+                is UpdateCheckResult.UpToDate -> {
+                    _updateUiState.value = UpdateUiState.UpToDate(result.currentVersion)
+                }
+                is UpdateCheckResult.UpdateAvailable -> {
+                    _updateUiState.value = UpdateUiState.UpdateAvailable(
+                        currentVersion = result.currentVersion,
+                        release = result.release
+                    )
+                }
+                is UpdateCheckResult.Error -> {
+                    _updateUiState.value = UpdateUiState.Error(
+                        currentVersion = currentVersion,
+                        message = result.message
+                    )
+                }
+            }
+        }
+    }
+
+    fun startUpdateDownload(release: GitHubReleaseInfo) {
+        updateJob?.cancel()
+        _updateUiState.value = UpdateUiState.Downloading(
+            release = release,
+            bytesDownloaded = 0L,
+            totalBytes = release.apkSizeBytes
+        )
+        updateJob = viewModelScope.launch {
+            try {
+                val downloadResult = updateManager.downloadReleaseApk(release) { done, total ->
+                    _updateUiState.value = UpdateUiState.Downloading(
+                        release = release,
+                        bytesDownloaded = done,
+                        totalBytes = total
+                    )
+                }
+                val apkFile = downloadResult.getOrElse { err ->
+                    _updateUiState.value = UpdateUiState.Error(
+                        currentVersion = updateManager.installedVersionName(),
+                        message = err.message ?: "Download failed. Please try again.",
+                        retryRelease = release
+                    )
+                    return@launch
+                }
+
+                _updateUiState.value = UpdateUiState.Verifying(release)
+                when (val verification = updateManager.verifyDownloadedApk(apkFile)) {
+                    is ApkVerificationResult.Valid -> {
+                        if (updateManager.canRequestPackageInstalls()) {
+                            _updateUiState.value = UpdateUiState.ReadyToInstall(
+                                release = release,
+                                apkFile = verification.apkFile
+                            )
+                            _pendingInstallApk.value = verification.apkFile
+                        } else {
+                            waitingForUnknownSourcesPermission = true
+                            _updateUiState.value = UpdateUiState.NeedsInstallPermission(
+                                release = release,
+                                apkFile = verification.apkFile
+                            )
+                        }
+                    }
+                    is ApkVerificationResult.Failed -> {
+                        _updateUiState.value = UpdateUiState.Error(
+                            currentVersion = updateManager.installedVersionName(),
+                            message = verification.reason,
+                            retryRelease = release
+                        )
+                    }
+                }
+            } catch (_: CancellationException) {
+                _updateUiState.value = UpdateUiState.UpdateAvailable(
+                    currentVersion = updateManager.installedVersionName(),
+                    release = release
+                )
+            }
+        }
+    }
+
+    fun cancelUpdateDownload() {
+        updateJob?.cancel()
+        updateJob = null
+    }
+
+    fun consumePendingInstallApk() {
+        _pendingInstallApk.value = null
+    }
+
+    fun triggerVerifiedInstall(release: GitHubReleaseInfo, apkFile: File) {
+        if (!apkFile.exists()) {
+            _updateUiState.value = UpdateUiState.Error(
+                currentVersion = updateManager.installedVersionName(),
+                message = "Downloaded APK was cleared from cache. Please download again.",
+                retryRelease = release
+            )
+            return
+        }
+        if (updateManager.canRequestPackageInstalls()) {
+            _updateUiState.value = UpdateUiState.ReadyToInstall(release = release, apkFile = apkFile)
+            _pendingInstallApk.value = apkFile
+        } else {
+            waitingForUnknownSourcesPermission = true
+            _updateUiState.value = UpdateUiState.NeedsInstallPermission(release = release, apkFile = apkFile)
+        }
+    }
+
+    /**
+     * Automatically continues the official APK installation as soon as the user returns
+     * to LumaTyper after enabling "Allow from this source" in Android Settings.
+     */
+    fun onHostResumed() {
+        refreshImeStatus()
+        val state = _updateUiState.value
+        if (waitingForUnknownSourcesPermission && state is UpdateUiState.NeedsInstallPermission) {
+            if (updateManager.canRequestPackageInstalls()) {
+                waitingForUnknownSourcesPermission = false
+                if (state.apkFile.exists()) {
+                    _updateUiState.value = UpdateUiState.ReadyToInstall(
+                        release = state.release,
+                        apkFile = state.apkFile,
+                        statusMessage = "Permission granted — launching Android installer..."
+                    )
+                    _pendingInstallApk.value = state.apkFile
+                }
+            }
+        }
+    }
+
+    fun onInstallerReturned(resultCode: Int) {
+        val state = _updateUiState.value
+        if (state is UpdateUiState.ReadyToInstall) {
+            val message = when (resultCode) {
+                android.app.Activity.RESULT_OK -> "Update installed successfully."
+                android.app.Activity.RESULT_CANCELED -> "Installation was cancelled. You can tap Install Now whenever you're ready."
+                else -> "Android could not complete installation. Make sure storage is available and try again."
+            }
+            _updateUiState.value = state.copy(statusMessage = message)
+        }
+    }
 
     fun refreshImeStatus() {
         _imeStatus.value = ImeStatusHelper.checkStatus(app)
@@ -279,6 +477,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     override fun onCleared() {
+        updateJob?.cancel()
         sandboxEngine.stop()
         super.onCleared()
     }

@@ -117,7 +117,7 @@ fun LanguagesSettingsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Languages & Bangla Avro", style = MaterialTheme.typography.headlineMedium)
                     Text(
-                        "Switch seamlessly between English QWERTY and Bangla Avro Phonetic via spacebar swipe or the globe key.",
+                        "Switch seamlessly between English QWERTY and Bangla Avro Phonetic via spacebar swipe, spacebar hold, or keyboard tools.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

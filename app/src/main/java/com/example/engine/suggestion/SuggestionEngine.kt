@@ -10,8 +10,9 @@ import kotlin.math.hypot
 import kotlin.math.min
 
 /**
- * Intelligent multilingual suggestion, Damerau-Levenshtein + QWERTY-proximity spellcheck,
- * word completion, Bangla Avro fuzzy matching, next-word prediction, and emoji trigger engine.
+ * Intelligent multilingual suggestion, phonetic + QWERTY-proximity Damerau-Levenshtein spellcheck,
+ * stem-aware inflection handling, Bangla Avro phonetic fuzzy matching, contextual next-word prediction,
+ * and emoji trigger engine.
  */
 class SuggestionEngine(
     private val avroEngine: AvroPhoneticEngine = AvroPhoneticEngine()
@@ -26,6 +27,22 @@ class SuggestionEngine(
             }
         }
     }
+
+    private val vowels = setOf('a', 'e', 'i', 'o', 'u')
+
+    private val phoneticStartEquivalents: Map<Char, Set<Char>> = mapOf(
+        'f' to setOf('p'),
+        'p' to setOf('f'),
+        'c' to setOf('k', 's'),
+        'k' to setOf('c', 'q'),
+        'q' to setOf('k', 'c'),
+        's' to setOf('c', 'z', 'p'),
+        'z' to setOf('s', 'x'),
+        'j' to setOf('g'),
+        'g' to setOf('j'),
+        'n' to setOf('k', 'g'),
+        'r' to setOf('w')
+    )
 
     private val englishBigrams: Map<String, List<String>> = mapOf(
         "i" to listOf("am", "have", "will", "think", "love"),
@@ -53,7 +70,9 @@ class SuggestionEngine(
         "this" to listOf("is", "was", "will", "one"),
         "that" to listOf("is", "was", "would", "sounds"),
         "would" to listOf("you", "be", "like", "love"),
-        "could" to listOf("you", "be", "we", "not")
+        "could" to listOf("you", "be", "we", "not"),
+        "check" to listOf("for", "the", "out", "if"),
+        "make" to listOf("sure", "it", "a", "the")
     )
 
     private val englishTrigrams: Map<String, List<String>> = mapOf(
@@ -68,7 +87,9 @@ class SuggestionEngine(
         "nice to" to listOf("meet you", "see you", "hear"),
         "see you" to listOf("soon", "later", "tomorrow", "there"),
         "what are" to listOf("you", "we", "they", "the"),
-        "where are" to listOf("you", "we", "they")
+        "where are" to listOf("you", "we", "they"),
+        "check for" to listOf("updates", "errors", "details"),
+        "make sure" to listOf("to", "that", "you")
     )
 
     private val englishShorthands: Map<String, String> = mapOf(
@@ -95,19 +116,21 @@ class SuggestionEngine(
 
     private val banglaBigrams: Map<String, List<String>> = mapOf(
         "আমি" to listOf("ভালো", "বাংলা", "তোমাকে", "এখন", "আছি"),
-        "কেমন" to listOf("আছো", "আছেন", "লাগছে", "হয়েছে"),
-        "ভালো" to listOf("আছি", "লাগে", "থেকো", "কাজ"),
+        "কেমন" to listOf("আছো", "আছেন", "লাগছে", "হয়েছে"),
+        "ভালো" to listOf("আছি", "লাগে", "থেকো", "কাজ", "বাসি"),
         "শুভ" to listOf("সকাল", "রাত্রি", "জন্মদিন", "নববর্ষ"),
-        "আমার" to listOf("সোনার", "নাম", "মনে", "কাছে"),
+        "আমার" to listOf("সোনার", "নাম", "মনে", "কাছে", "দেশ"),
         "তোমার" to listOf("নাম", "খবর", "সাথে", "জন্য"),
-        "বাংলা" to listOf("ভাষা", "লিখছি", "দেশ", "কবিতা"),
+        "বাংলা" to listOf("ভাষা", "লিখছি", "দেশ", "কবিতা", "ভালোবাসি"),
         "বাংলাদেশ" to listOf("আমার", "একটি", "সুন্দর"),
         "ধন্যবাদ" to listOf("আপনাকে", "তোমাকে", "ভাই", "বন্ধু"),
-        "তুমি" to listOf("কেমন", "কোথায়", "কি", "আমার"),
-        "আপনি" to listOf("কেমন", "কোথায়", "ভালো"),
+        "তুমি" to listOf("কেমন", "কোথায়", "কি", "আমার"),
+        "আপনি" to listOf("কেমন", "কোথায়", "ভালো"),
         "আসসালামু" to listOf("আলাইকুম"),
         "অনেক" to listOf("ধন্যবাদ", "সুন্দর", "ভালো", "দিন"),
-        "খুব" to listOf("সুন্দর", "ভালো", "খুশি", "দরকার")
+        "খুব" to listOf("সুন্দর", "ভালো", "খুশি", "দরকার"),
+        "এখন" to listOf("কি", "কোথায়", "সময়", "কাজ"),
+        "কি" to listOf("করছো", "খবর", "হয়েছে", "কথা")
     )
 
     private val banglaTrigrams: Map<String, List<String>> = mapOf(
@@ -116,7 +139,8 @@ class SuggestionEngine(
         "আমি ভালো" to listOf("আছি", "বাসি"),
         "আমার সোনার" to listOf("বাংলা"),
         "অনেক অনেক" to listOf("ধন্যবাদ", "ভালোবাসা"),
-        "শুভ জন্মদিন" to listOf("বন্ধু", "ভাই", "আপু")
+        "শুভ জন্মদিন" to listOf("বন্ধু", "ভাই", "আপু"),
+        "তুমি কি" to listOf("করছো", "খাচ্ছো", "যাচ্ছো")
     )
 
     private val emojiTriggers: Map<String, String> = mapOf(
@@ -196,7 +220,8 @@ class SuggestionEngine(
 
     /**
      * Automatically corrects English spelling mistakes when Space/Punctuation is tapped,
-     * honoring the user's selected [autocorrectLevel].
+     * honoring [autocorrectLevel] while avoiding aggressive false-positive overrides on
+     * valid inflections, acronyms, numbers, and mixed-case names/brands.
      */
     fun autoCorrectEnglishWord(
         word: String,
@@ -205,18 +230,24 @@ class SuggestionEngine(
         autocorrectLevel: AutocorrectLevel = if (autocorrectEnabled) AutocorrectLevel.MODERATE else AutocorrectLevel.OFF
     ): String {
         if (!autocorrectEnabled || autocorrectLevel == AutocorrectLevel.OFF || word.length < 2) return word
+        // Do not aggressively rewrite words with digits, ALL-CAPS acronyms (APK, API), or camelCase (GitHub, YouTube)
+        if (word.any { it.isDigit() }) return word
+        if (word.length >= 2 && word.all { !it.isLetter() || it.isUpperCase() }) return word
+        val hasInternalCapital = word.drop(1).any { it.isUpperCase() }
+        if (hasInternalCapital) return word
+
         val lower = word.lowercase()
 
-        // Never override exact valid lexicon or learned personal words
-        if (EnglishLexicon.wordRankMap.containsKey(lower)) return word
+        // Never override exact valid lexicon words, valid inflections, or learned personal words
+        if (isKnownEnglishWordOrInflection(lower)) return word
         if (personalWords.any { it.equals(word, ignoreCase = true) }) return word
 
-        // 1. Direct high-confidence typo / contraction fix
+        // 1. Direct high-confidence typo / contraction fix (works even for 2-char contractions like im -> I'm)
         EnglishLexicon.directCorrections[lower]?.let { fixed ->
-            if (fixed != lower) return matchCapitalization(word, fixed)
+            if (!fixed.equals(lower, ignoreCase = true)) return matchCapitalization(word, fixed)
         }
 
-        // 2. High-confidence Damerau-Levenshtein + QWERTY proximity match scaled by AutocorrectLevel
+        // 2. High-confidence Damerau-Levenshtein + phonetic + QWERTY proximity match
         if (lower.length >= 3) {
             val best = findTopEnglishCorrections(lower, limit = 1).firstOrNull()
             if (best != null && best.score <= autocorrectLevel.maxAutoFixScore) {
@@ -224,6 +255,44 @@ class SuggestionEngine(
             }
         }
         return word
+    }
+
+    private fun isKnownEnglishWordOrInflection(lower: String): Boolean {
+        if (EnglishLexicon.wordRankMap.containsKey(lower)) return true
+        if (lower.length < 4) return false
+
+        // Recognize standard regular English inflections of lexicon stems to avoid false corrections
+        val stemCandidates = buildList {
+            if (lower.endsWith("s") && !lower.endsWith("ss")) add(lower.dropLast(1))
+            if (lower.endsWith("es")) add(lower.dropLast(2))
+            if (lower.endsWith("ies")) add(lower.dropLast(3) + "y")
+            if (lower.endsWith("ed")) {
+                add(lower.dropLast(2))
+                add(lower.dropLast(1))
+            }
+            if (lower.endsWith("ied")) add(lower.dropLast(3) + "y")
+            if (lower.endsWith("ing") && lower.length > 5) {
+                val base = lower.dropLast(3)
+                add(base)
+                add(base + "e")
+                if (base.length >= 2 && base.last() == base[base.length - 2]) {
+                    add(base.dropLast(1))
+                }
+            }
+            if (lower.endsWith("ly") && lower.length > 4) {
+                add(lower.dropLast(2))
+                if (lower.endsWith("ily")) add(lower.dropLast(3) + "y")
+            }
+            if (lower.endsWith("er") && lower.length > 4) {
+                add(lower.dropLast(2))
+                add(lower.dropLast(1))
+            }
+            if (lower.endsWith("est") && lower.length > 5) {
+                add(lower.dropLast(3))
+                add(lower.dropLast(2))
+            }
+        }
+        return stemCandidates.any { EnglishLexicon.wordRankMap.containsKey(it) }
     }
 
     private fun suggestEnglish(
@@ -252,11 +321,11 @@ class SuggestionEngine(
 
         val results = LinkedHashMap<String, SuggestionCandidate>()
         val lower = composing.lowercase()
-        val isExactKnownWord = EnglishLexicon.wordRankMap.containsKey(lower) ||
+        val isExactKnownWord = isKnownEnglishWordOrInflection(lower) ||
             personalWords.any { it.equals(composing, ignoreCase = true) }
 
         // 1. Direct typo/contraction correction takes top slot if unknown word
-        if (autocorrectEnabled || spellCheckEnabled) {
+        if ((autocorrectEnabled || spellCheckEnabled) && !isExactKnownWord) {
             EnglishLexicon.directCorrections[lower]?.let { fixed ->
                 if (!fixed.equals(composing, ignoreCase = true)) {
                     val cased = matchCapitalization(composing, fixed)
@@ -275,7 +344,7 @@ class SuggestionEngine(
             results.putIfAbsent(cased.lowercase(), SuggestionCandidate(text = cased, isPrimary = false))
         }
 
-        // 2. Context-boosted completions: if previous words strongly predict a word starting with `lower`, promote it!
+        // 2. Context-boosted completions: if previous words strongly predict a word starting with `lower`, promote it
         val contextPool = (englishTrigrams[prevTwoKey].orEmpty() + englishBigrams[prevKey].orEmpty())
         contextPool
             .filter { it.startsWith(lower, ignoreCase = true) && !it.equals(composing, ignoreCase = true) }
@@ -287,12 +356,12 @@ class SuggestionEngine(
 
         // 3. If typed word is NOT a known dictionary word and >= 3 chars, find spell-check matches
         val fuzzyMatches = if ((autocorrectEnabled || spellCheckEnabled) && !isExactKnownWord && lower.length >= 3) {
-            findTopEnglishCorrections(lower, limit = 3)
+            findTopEnglishCorrections(lower, limit = 4)
         } else {
             emptyList()
         }
 
-        val autoThreshold = if (autocorrectEnabled) autocorrectLevel.maxAutoFixScore else 1.25f
+        val autoThreshold = if (autocorrectEnabled) autocorrectLevel.maxAutoFixScore else 1.45f
         if (results.isEmpty() && fuzzyMatches.isNotEmpty() && fuzzyMatches.first().score <= autoThreshold) {
             val topFix = matchCapitalization(composing, fuzzyMatches.first().word)
             results[topFix.lowercase()] = SuggestionCandidate(
@@ -372,10 +441,10 @@ class SuggestionEngine(
         val results = LinkedHashMap<String, SuggestionCandidate>()
         val lower = romanComposing.lowercase()
 
-        // If exact dictionary match doesn't exist, check close fuzzy Avro Roman keys
+        // If exact dictionary match doesn't exist, check phonetic + fuzzy Avro Roman keys
         val exactInDict = AvroDictionary.exactWords.containsKey(lower)
         val fuzzyBangla = if (spellCheckEnabled && !exactInDict && lower.length >= 3) {
-            findFuzzyBanglaAvroMatches(lower, limit = 2)
+            findFuzzyBanglaAvroMatches(lower, limit = 3)
         } else {
             emptyList()
         }
@@ -389,12 +458,12 @@ class SuggestionEngine(
             )
         }
 
-        // 2. Fuzzy phonetic spelling suggestions
+        // 2. Fuzzy phonetic spelling suggestions (surface high-confidence Bangla spellings right beside primary)
         fuzzyBangla.forEach { bn ->
             results.putIfAbsent(bn, SuggestionCandidate(text = bn, isCorrection = true))
         }
 
-        // 3. Alternative transliterations
+        // 3. Alternative transliterations (ৈ/ৌ, ো, ী, ছ, শ, ট variants)
         avro.alternatives.forEach { alt ->
             results.putIfAbsent(alt, SuggestionCandidate(text = alt))
         }
@@ -426,26 +495,40 @@ class SuggestionEngine(
 
     private fun findTopEnglishCorrections(input: String, limit: Int): List<ScoredWord> {
         val maxLenDiff = if (input.length <= 4) 1 else 2
-        val maxAllowedScore = if (input.length <= 4) 1.35f else 2.25f
-        val candidates = ArrayList<ScoredWord>(16)
+        val maxAllowedScore = when {
+            input.length <= 3 -> 1.15f
+            input.length <= 5 -> 1.65f
+            else -> 2.35f
+        }
+        val candidates = ArrayList<ScoredWord>(24)
+        val inputFirst = input[0]
+        val phoneticPeers = phoneticStartEquivalents[inputFirst].orEmpty()
 
         for ((rank, candidate) in EnglishLexicon.rankedWords.withIndex()) {
             val candLower = candidate.lowercase()
             if (candLower == input) continue
             if (abs(candLower.length - input.length) > maxLenDiff) continue
-            // Fast first-letter / shared-char pruning for responsiveness on mid-range phones
-            if (input.length >= 4 &&
-                candLower[0] != input[0] &&
-                candLower[0] != input[1] &&
-                !isAdjacentOnQwerty(candLower[0], input[0])
-            ) {
-                continue
+
+            // Smart first-letter pruning that STILL admits:
+            // - exact first-letter match
+            // - transposition of first 2 letters (e.g., hte -> the)
+            // - dropped first letter (e.g., ecause -> because, nife -> knife, rite -> write, sychology -> psychology)
+            // - adjacent QWERTY mistap on first key
+            // - phonetic first-letter equivalents (fone -> phone, foto -> photo, c/k/s, j/g, z/s)
+            if (input.length >= 4) {
+                val candFirst = candLower[0]
+                val matchesStart = candFirst == inputFirst ||
+                    candFirst == input[1] ||
+                    (candLower.length > 1 && candLower[1] == inputFirst) ||
+                    isAdjacentOnQwerty(candFirst, inputFirst) ||
+                    candFirst in phoneticPeers
+                if (!matchesStart) continue
             }
 
             val dist = weightedDamerauLevenshtein(input, candLower)
             if (dist <= maxAllowedScore) {
                 // Frequency tie-breaker: more common words get a gentle boost
-                val freqPenalty = (rank.toFloat() / EnglishLexicon.rankedWords.size) * 0.28f
+                val freqPenalty = (rank.toFloat() / EnglishLexicon.rankedWords.size) * 0.25f
                 candidates.add(ScoredWord(candidate, dist + freqPenalty))
             }
         }
@@ -455,12 +538,26 @@ class SuggestionEngine(
     }
 
     private fun findFuzzyBanglaAvroMatches(romanInput: String, limit: Int): List<String> {
+        val normInput = normalizeBanglaRoman(romanInput)
         val scored = ArrayList<Pair<String, Float>>()
+
         for ((key, banglaList) in AvroDictionary.exactWords) {
-            if (abs(key.length - romanInput.length) > 2) continue
-            if (key[0] != romanInput[0] && !isAdjacentOnQwerty(key[0], romanInput[0])) continue
-            val dist = weightedDamerauLevenshtein(romanInput, key)
-            if (dist <= 1.45f) {
+            if (abs(key.length - romanInput.length) > 3) continue
+            val normKey = normalizeBanglaRoman(key)
+            if (normKey == normInput) {
+                banglaList.firstOrNull()?.let { bn -> scored.add(bn to 0.1f) }
+                continue
+            }
+            if (normKey.isNotEmpty() && normInput.isNotEmpty() &&
+                normKey[0] != normInput[0] &&
+                !isAdjacentOnQwerty(normKey[0], normInput[0])
+            ) {
+                continue
+            }
+            val rawDist = weightedDamerauLevenshtein(romanInput, key)
+            val normDist = weightedDamerauLevenshtein(normInput, normKey)
+            val dist = min(rawDist, normDist + 0.15f)
+            if (dist <= 1.50f) {
                 banglaList.firstOrNull()?.let { bn -> scored.add(bn to dist) }
             }
         }
@@ -468,9 +565,42 @@ class SuggestionEngine(
     }
 
     /**
-     * Optimal String Alignment (Damerau-Levenshtein) weighted by QWERTY key proximity:
-     * - Adjacent transposition (e.g. "teh" <-> "the", "keybaord" <-> "keyboard"): cost 0.85
-     * - Adjacent QWERTY substitution (e.g. "gppd" <-> "good", "thsnks" <-> "thanks"): cost 0.65
+     * Normalizes phonetic Bangla Roman spellings so alternative user habits
+     * (v/bh, f/ph, ee/i, oo/u, sh/s, chh/ch, z/j, double letters) match cleanly.
+     */
+    private fun normalizeBanglaRoman(s: String): String {
+        val replaced = s.lowercase()
+            .replace("bh", "v")
+            .replace("ph", "f")
+            .replace("chh", "c")
+            .replace("ch", "c")
+            .replace("shh", "s")
+            .replace("sh", "s")
+            .replace("kkh", "kh")
+            .replace("ee", "i")
+            .replace("ii", "i")
+            .replace("oo", "u")
+            .replace("uu", "u")
+            .replace("aa", "a")
+            .replace('z', 'j')
+            .replace('y', 'i')
+        val collapsed = StringBuilder(replaced.length)
+        for (ch in replaced) {
+            if (collapsed.isEmpty() || collapsed.last() != ch) {
+                collapsed.append(ch)
+            }
+        }
+        return collapsed.toString()
+    }
+
+    /**
+     * Optimal String Alignment (Damerau-Levenshtein) weighted by QWERTY proximity,
+     * English vowel confusion, phonetic similarity, and accidental single/double-letter errors:
+     * - Double-letter insertion/deletion (tommorow <-> tomorrow, recomend <-> recommend): cost 0.42
+     * - Vowel-to-vowel confusion (definately <-> definitely, calender <-> calendar): cost 0.55
+     * - Phonetic consonant pair (c/k, c/s, f/p, j/g, s/z): cost 0.60
+     * - Adjacent QWERTY substitution (gppd <-> good, thsnks <-> thanks): cost 0.62
+     * - Adjacent transposition (teh <-> the, keybaord <-> keyboard): cost 0.78
      * - Standard insertion / deletion / distant substitution: cost 1.0
      */
     internal fun weightedDamerauLevenshtein(a: String, b: String): Float {
@@ -483,23 +613,42 @@ class SuggestionEngine(
 
         for (i in 1..m) {
             for (j in 1..n) {
+                val ca = a[i - 1]
+                val cb = b[j - 1]
                 val subCost = when {
-                    a[i - 1] == b[j - 1] -> 0f
-                    isAdjacentOnQwerty(a[i - 1], b[j - 1]) -> 0.65f
+                    ca == cb -> 0f
+                    ca in vowels && cb in vowels -> 0.55f
+                    isPhoneticConsonantPair(ca, cb) -> 0.60f
+                    isAdjacentOnQwerty(ca, cb) -> 0.62f
                     else -> 1.0f
                 }
+                // Lower cost when deleting/inserting a repeated adjacent character (e.g. double-letter typos)
+                val delCost = if (i > 1 && a[i - 1] == a[i - 2]) 0.42f else 1.0f
+                val insCost = if (j > 1 && b[j - 1] == b[j - 2]) 0.42f else 1.0f
+
                 var best = min(
-                    min(dp[i - 1][j] + 1.0f, dp[i][j - 1] + 1.0f),
+                    min(dp[i - 1][j] + delCost, dp[i][j - 1] + insCost),
                     dp[i - 1][j - 1] + subCost
                 )
                 // Adjacent character transposition
                 if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]) {
-                    best = min(best, dp[i - 2][j - 2] + 0.85f)
+                    best = min(best, dp[i - 2][j - 2] + 0.78f)
                 }
                 dp[i][j] = best
             }
         }
         return dp[m][n]
+    }
+
+    private fun isPhoneticConsonantPair(c1: Char, c2: Char): Boolean {
+        val a = minOf(c1, c2)
+        val b = maxOf(c1, c2)
+        return (a == 'c' && (b == 'k' || b == 's')) ||
+            (a == 'f' && b == 'p') ||
+            (a == 'g' && b == 'j') ||
+            (a == 'k' && b == 'q') ||
+            (a == 's' && b == 'z') ||
+            (a == 'v' && b == 'w')
     }
 
     private fun isAdjacentOnQwerty(c1: Char, c2: Char): Boolean {

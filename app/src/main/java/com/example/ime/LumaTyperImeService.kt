@@ -146,6 +146,9 @@ class LumaTyperImeService :
                 settingsState.value = updated
                 if (langChanged) {
                     commitPendingComposing()
+                    if (updated.language == KeyboardLanguage.BANGLA_AVRO) {
+                        shiftState.value = ShiftState.OFF
+                    }
                 }
                 refreshSuggestions()
                 recomputeSmartPasteEta()
@@ -430,13 +433,15 @@ class LumaTyperImeService :
             return
         }
 
-        val isWordLetter = charText.length == 1 && (charText[0].isLetter() || charText[0] == '\'')
+        val isAvroWordChar = charText.length == 1 &&
+            (charText[0].isLetter() || charText[0] == '^' || charText[0] == ':' || charText[0] == '`')
+        val isEnglishWordLetter = charText.length == 1 && (charText[0].isLetter() || charText[0] == '\'')
 
         // Check if user is inserting characters strictly inside an existing word (letter immediately to the right)
         val charAfterCursor = ic.getTextAfterCursor(1, 0)?.firstOrNull()
         val editingInsideWord = charAfterCursor != null && charAfterCursor.isLetterOrDigit()
 
-        if (settings.language == KeyboardLanguage.BANGLA_AVRO && isWordLetter) {
+        if (settings.language == KeyboardLanguage.BANGLA_AVRO && isAvroWordChar) {
             composingBuffer.value += charText
             val avro = app.avroEngine.transliterateWord(composingBuffer.value)
             ic.setComposingText(avro.primary, 1)
@@ -447,8 +452,29 @@ class LumaTyperImeService :
             return
         }
 
+        // Ridmik / Avro punctuation: tapping '।' immediately after '।' turns it into '.'
+        if (settings.language == KeyboardLanguage.BANGLA_AVRO &&
+            (charText == "।" || charText == ".")
+        ) {
+            commitPendingComposing()
+            val prevChar = ic.getTextBeforeCursor(1, 0)?.firstOrNull()
+            if (prevChar == '।') {
+                ic.deleteSurroundingText(1, 0)
+                ic.commitText(".", 1)
+            } else {
+                ic.commitText("।", 1)
+            }
+            if (shiftState.value == ShiftState.SINGLE) {
+                shiftState.value = ShiftState.OFF
+            }
+            syncContextFromCursor()
+            updateAutoCapitalization()
+            refreshSuggestions()
+            return
+        }
+
         if (settings.language == KeyboardLanguage.ENGLISH &&
-            isWordLetter &&
+            isEnglishWordLetter &&
             !isSensitiveField.value &&
             !editingInsideWord
         ) {
@@ -695,6 +721,9 @@ class LumaTyperImeService :
         triggerFeedback()
         commitPendingComposing()
         val next = settingsState.value.language.toggle()
+        if (next == KeyboardLanguage.BANGLA_AVRO) {
+            shiftState.value = ShiftState.OFF
+        }
         serviceScope.launch {
             app.settingsRepository.setLanguage(next)
         }
@@ -1231,10 +1260,14 @@ class LumaTyperImeService :
 
     private fun updateAutoCapitalization() {
         val settings = settingsState.value
-        if (!settings.autoCapitalization ||
-            settings.language != KeyboardLanguage.ENGLISH ||
-            shiftState.value == ShiftState.CAPS_LOCK
-        ) {
+        if (settings.language == KeyboardLanguage.BANGLA_AVRO) {
+            // Ridmik/Avro uses Shift strictly for explicit Bangla retroflex/long characters (T, D, N, O, I, U...)
+            if (shiftState.value == ShiftState.SINGLE) {
+                shiftState.value = ShiftState.OFF
+            }
+            return
+        }
+        if (!settings.autoCapitalization || shiftState.value == ShiftState.CAPS_LOCK) {
             return
         }
         val ic = currentInputConnection ?: return

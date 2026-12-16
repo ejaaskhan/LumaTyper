@@ -1,0 +1,109 @@
+OVRO KEYBOARD IMPROVEMENTS & UPDATE SYSTEM
+
+Implement the following improvements in the existing keyboard. Focus on Bangla typing accuracy, usability, spelling suggestions, and a reliable GitHub-based update mechanism.
+
+1. IMPROVE OVRO BANGLA KEYBOARD
+
+- Make the Ovro keyboard behave exactly like Ridmik Keyboard's Ovro layout and typing experience.
+- Currently, typing Bangla with Ovro is difficult and unintuitive. Fix the existing typing behavior.
+- Follow Ridmik Keyboard's familiar Ovro typing rules, key mapping, character combinations, and Bangla conversion behavior.
+- Ensure commonly used Bangla letters, যুক্তবর্ণ, কার, ফলা, and punctuation can be typed naturally.
+- Make typing predictable and consistent, especially for users familiar with Ridmik Keyboard.
+- Do not simply change the keyboard's visual layout. The underlying Ovro input and transliteration logic must also work correctly.
+- Test actual Bangla words and sentences to verify that the typing experience feels natural.
+
+2. REPLACE THE LANGUAGE SWITCH KEY
+
+- Remove the dedicated language-switch key from the main keyboard layout.
+- Replace it with a dedicated Emoji key.
+- Make the Emoji key open the emoji panel directly with one tap.
+- Keep language switching accessible through an alternative convenient method, such as the spacebar gesture or another appropriate shortcut.
+- Ensure this change does not interfere with English and Bangla typing.
+
+3. IMPROVE SPELLING SUGGESTIONS
+
+- Increase the accuracy and intelligence of the spelling suggestion system.
+- Sometimes the keyboard fails to suggest the correct spelling for certain words. Identify and fix the underlying issue.
+- Improve word recognition, contextual prediction, and spelling correction.
+- Support both English and Bangla suggestions properly.
+- Make sure suggestions work for less common words, commonly misspelled words, and words typed with minor mistakes.
+- Avoid irrelevant suggestions and incorrect automatic corrections.
+- Test the suggestion engine with different words, sentence structures, and typing patterns.
+
+4. PERMANENT APP SIGNING & GITHUB UPDATES
+
+CRITICAL REQUIREMENT: PRESERVE THE EXISTING APPLICATION SIGNING IDENTITY.
+
+- Keep the exact same application package ID and signing key used in the existing release.
+- Use the same signing configuration for every future APK release.
+- Do not generate a new signing key or change the application identity.
+- Ensure new APK versions can be installed directly over previous versions without uninstalling the existing app.
+- Maintain Android's normal in-place update compatibility.
+- Increment the version code for every new release.
+- Keep the signing key securely stored in GitHub Secrets or another secure signing environment. Never expose private signing keys in the repository.
+- Verify that the newly generated APK has the same signing certificate as the previously released version.
+
+5. ADD AN IN-APP CHECK FOR UPDATES FEATURE
+
+Add a functional "Check for Updates" option inside the app's Settings.
+
+Expected behavior:
+1. When the user taps Check for Updates, check the latest available release on the official GitHub repository.
+2. Compare the installed app version with the latest GitHub release version.
+3. If no update is available, display a simple message: "You're using the latest version."
+4. If a new version is available, show:
+   - New version number.
+   - Release date.
+   - Short update notes.
+   - Download Update button.
+5. When the user selects Download Update, download the latest compatible APK directly from the GitHub release assets.
+6. Show download progress and handle network interruptions or download failures properly.
+7. Verify the downloaded APK before launching the installer.
+
+6. AUTOMATIC APK INSTALLATION FLOW
+
+After the APK download is completed:
+
+- Check whether Android allows the app to install packages from this source.
+- If permission is missing, open Android's official Install Unknown Apps permission screen for this application.
+- Explain why permission is needed.
+- After the user grants permission and returns to the app, automatically continue the installation flow.
+- Launch Android's official package installer with the downloaded APK.
+- Allow the user to confirm and complete the installation.
+- Handle cancellation, installation failure, insufficient storage, and incompatible APK versions gracefully.
+
+IMPORTANT: Do not attempt to bypass Android's security restrictions or silently install updates. The user must retain control over installation.
+
+7. GITHUB RELEASE INTEGRATION
+
+- Use the official GitHub Releases API to retrieve release information.
+- Download only the APK asset associated with the official repository.
+- Avoid hardcoding temporary download URLs.
+- Handle GitHub API rate limits and network errors.
+- Make sure the update system works with future releases without requiring another app update just to recognize newer versions.
+- Support release version comparison correctly, including version numbers with different lengths.
+
+8. TESTING & QUALITY ASSURANCE
+
+Before completing the implementation:
+
+- Test Ovro Bangla typing against Ridmik Keyboard's expected behavior.
+- Test English and Bangla language switching.
+- Test the new Emoji key.
+- Test spelling suggestions with multiple English and Bangla examples.
+- Test updating from an older installed version without uninstalling it.
+- Verify that signing certificates match between releases.
+- Test the complete GitHub update and APK installation process on Android.
+- Test permission handling, download failures, and installation cancellation.
+
+FINAL REQUIREMENTS
+
+- Improve the existing implementation rather than rebuilding the keyboard from scratch.
+- Preserve all currently working features.
+- Do not use fake update buttons or simulated download progress.
+- Every new feature must be fully functional.
+- Prioritize a reliable, polished, and production-ready experience.
+
+IMPORTANT SIGNING-KEY WARNING
+
+The original signing key is essential. If it is lost, Android generally will not allow an APK signed with a different key to update the existing installation. Keep a secure backup of the original signing key before making any changes.
